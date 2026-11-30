@@ -452,12 +452,15 @@
       </div>
     </div>
 
-    <div class="step fields openai-only">
-      <label for="openaiDisplayLayout">商品陈列</label>
-      <select id="openaiDisplayLayout" class="sel">
-        <option value="tiered">阶梯错层</option>
-        <option value="fan">扇形陈列</option>
-      </select>
+    <div class="step openai-only">
+      <div class="fields">
+        <label for="openaiDisplayLayout">商品陈列</label>
+        <select id="openaiDisplayLayout" class="sel">
+          <option value="tiered">阶梯错层</option>
+          <option value="fan">扇形陈列</option>
+        </select>
+      </div>
+      <label class="chk"><input type="checkbox" id="openaiSideStickers" checked /> 生成左右竖版贴片</label>
     </div>
 
     <div class="step openai-hide">
@@ -760,19 +763,22 @@ async function boot(){
     b.classList.add("on"); state.host=b.dataset.v;
     if(PV.host) applyPreview();
   });
-  async function loadAssets(scenePlan){
+  let assetRequest=0;
+  async function loadAssets(scenePlan,stickerPlan){
     const id=state.job;
     if(!id) return;
     if(state.pendingAssets) return;
+    const request=++assetRequest;
     const box=$("#assets"); if(box){ box.style.display="block"; }
     try{
       const d=await (await fetch("/api/assets/"+id)).json();
-      if(state.job!==id) return;
+      if(state.job!==id || request!==assetRequest) return;
       const G=d.scene_mode==="layered" ? [["composites","完整整图"],["backgrounds","原背景"],["foregrounds","透明前景"],
                ["banners","顶部商品横幅"],["stickers","贴片"],["reference_composites","全能参考融合图"]]
              : d.scene_mode==="poster" ? [["composites","完整整图"],["backgrounds","海报背景"],["foregrounds","透明前景"],
                ["stickers","自定义文案贴片"]]
-             : d.scene_mode===OPENAI_SCENE ? [["backgrounds","背景"],["foregrounds","透明前景"],["composites","合成预览"]]
+             : d.scene_mode===OPENAI_SCENE ? [["decorated","含贴片整图"],["backgrounds","背景"],
+               ["foregrounds","透明前景"],["composites","基础合成预览"],["stickers","透明贴片层"]]
              : [["backgrounds","背景图（整图）"],["layers","分层（背景 / 透明前景）"],
                ["productshots","商品摆放（堆叠）"],["productcut","商品透明图（PNG）"],
                ["tablepreviews","贴到台面（预览）"],
@@ -811,8 +817,9 @@ async function boot(){
         html+=`</div></div>`;
       }
       box.innerHTML=html;
-      if(d.scene_mode===OPENAI_SCENE && scenePlan){
-        const prompts=[["背景提示词",scenePlan.background_prompt],["前景提示词",scenePlan.foreground_prompt]]
+      if(d.scene_mode===OPENAI_SCENE){
+        const prompts=[["背景提示词",scenePlan?.background_prompt],["前景提示词",scenePlan?.foreground_prompt],
+          ["贴片提示词",stickerPlan?.prompt]]
           .filter(([,prompt])=>prompt).map(([label,prompt])=>label+"\n"+prompt);
         if(prompts.length){
           const details=document.createElement("details");
@@ -912,6 +919,7 @@ async function boot(){
     if(inp.scene_mode && !isMaterialMode(inp.scene_mode)) state.sceneMode=inp.scene_mode;
     if(inp.scene_mode===OPENAI_SCENE){
       $("#openaiDisplayLayout").value=inp.display_layout==="fan" ? "fan" : "tiered";
+      $("#openaiSideStickers").checked=inp.stick!==false;
     }
     if(inp.scene_mode==="layered"){
       showBackground(inp.background || null);
@@ -984,7 +992,7 @@ async function boot(){
     });
     $("#stTitle").textContent = (j.product_name||"历史任务") + (j.scene_mode===OPENAI_SCENE ? " · 直播场景" : isMaterialMode(j.scene_mode) ? " · 直播素材" : " · " + backgrounds.length + " 张");
     $("#stText").textContent = j.status==="error" ? `生成失败：${j.error||"没有生成可用的布景图"}`
-      : `历史任务 · ${fmtTime(j.finished)} · 用时 ${j.seconds||0}s`;
+      : `历史任务 · ${fmtTime(j.finished)} · 用时 ${j.seconds||0}s${j.note ? " · "+j.note : ""}`;
     $("#stageSub").textContent = j.scene_mode===OPENAI_SCENE && backgrounds.length ? "数字人图层放在背景和透明前景之间"
       : isMaterialMode(j.scene_mode) && j.scene_mode!==OPENAI_SCENE || backgrounds.length
         ? "可在素材区下载已生成的图片" : "本次没有生成布景图";
@@ -995,7 +1003,7 @@ async function boot(){
     PV.comps = {};
     if(backgrounds.length && !isMaterialMode(j.scene_mode)){ await renderPvBar(); renderFgBar(j.fg); }
     refreshGo();
-    loadAssets(j.scene_plan);
+    loadAssets(j.scene_plan,j.sticker_plan);
   }
   // ===== 拖动调整：商品层 + 贴片 =====
   DRAG.on = true; DRAG.off = {goods:{dx:0,dy:0}};
@@ -1605,7 +1613,8 @@ $("#go").onclick=async()=>{
   const styles=[...state.styles];
   try{
     const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},
-       body:JSON.stringify(openai ? {id:state.pid,scene_mode:OPENAI_SCENE,display_layout:$("#openaiDisplayLayout").value}
+       body:JSON.stringify(openai ? {id:state.pid,scene_mode:OPENAI_SCENE,display_layout:$("#openaiDisplayLayout").value,
+         stick:$("#openaiSideStickers").checked}
        : layered ? {id:state.pid,scene_mode:"layered",background_id:state.background.id,
          lang,price,stick:$("#layeredStickers").checked}
        : poster ? {id:state.pid,scene_mode:"poster",lang,price,extra_copy:$("#fExtraCopy").value} : {
@@ -1666,6 +1675,11 @@ async function poll(){
       state.assetStage=j.stage;
       loadAssets();
     }
+    if(openai && j.stage_key==="stick" && state.assetStage!=="stick"){
+      state.assetStage="stick";
+      $("#stageSub").textContent="基础素材可下载，正在生成左右贴片";
+      loadAssets(j.scene_plan,j.sticker_plan);
+    }
   }else if(!materials && j.status!=="done"){ setStage(pct<40?"bg":(pct<75?"fg":"comp"),"act");
     if(j.scene_reference_status==="reading") setBusy(true,"正在读取参考场景","提取空间、材质和灯光");
     else setBusy(true,"正在生成布景","背景与前景并行生成，约 2–4 分钟"); }
@@ -1696,12 +1710,12 @@ async function poll(){
     }else{
       $("#grid").innerHTML="";
       $("#stText").textContent=j.status==="cancelled" ? "已取消" : (j.error || "生成失败");
-      $("#stageSub").textContent=openai ? "本次没有生成布景图" : "已生成的图片可在素材区下载";
+      $("#stageSub").textContent=openai && !outputCount ? "本次没有生成布景图" : "已生成的图片可在素材区下载";
     }
     $("#again").style.display="inline-block";
     refreshGo();
     if(!openai) loadPoints();
-    loadAssets(j.scene_plan);
+    loadAssets(j.scene_plan,j.sticker_plan);
     return;
   }
   if(!running) state.generating=false;

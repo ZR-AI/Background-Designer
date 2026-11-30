@@ -30,6 +30,7 @@ import compliance
 import live_materials
 import layered_materials
 import openai_scene
+import openai_scene_stickers
 import rh_h3
 import ocr
 import vision
@@ -53,7 +54,7 @@ OPENAI_SCENE_MODE = "openai_scene"
 MATERIAL_ASSETS = {
     "poster": live_materials.ASSETS,
     layered_materials.MODE: layered_materials.ASSETS,
-    OPENAI_SCENE_MODE: openai_scene.ASSETS,
+    OPENAI_SCENE_MODE: {**openai_scene.ASSETS, **openai_scene_stickers.ASSETS},
 }
 
 
@@ -649,9 +650,11 @@ def _run_openai_scene(job_id, pid):
     job.update(status="running", started=started, progress=5, stage_key="bg",
                stage="GPT 正在分析商品和设计布景")
     steps = {
-        "bg": ("生成直播背景", 25),
-        "fg": ("生成透明商品前景", 55),
-        "comp": ("对齐图层与合成预览", 90),
+        "bg": ("bg", "生成直播背景", 25),
+        "fg": ("fg", "生成透明商品前景", 55),
+        "comp": ("comp", "对齐图层与合成预览", 85),
+        "sticker_plan": ("stick", "分析背景与设计左右贴片", 90),
+        "sticker_render": ("stick", "生成贴片并合成整图", 95),
     }
 
     class Cancelled(Exception):
@@ -663,8 +666,8 @@ def _run_openai_scene(job_id, pid):
 
     def progress(step):
         check_cancelled()
-        stage, percent = steps[step]
-        job.update(stage_key=step, stage=stage, progress=percent)
+        stage_key, stage, percent = steps[step]
+        job.update(stage_key=stage_key, stage=stage, progress=percent)
 
     try:
         check_cancelled()
@@ -673,16 +676,56 @@ def _run_openai_scene(job_id, pid):
         job.update(product_name=plan["name"], scene_plan=plan)
         with TemporaryDirectory(prefix=".openai-scene-", dir=OUT) as temp:
             staging = Path(temp) / "assets"
-            paths = openai_scene.generate_layers(source, plan, staging, (width, height), progress=progress)
+            paths = openai_scene.generate_layers(
+                source, plan, staging, (width, height), progress=progress,
+            )
             with LOCK:
                 check_cancelled()
                 staging.replace(folder)
-                job.update(status="done", stage="完成", progress=100, images=1, results=[{
+                job.update(images=1, results=[{
                     "index": 0, "url": f"/out/jobs/{job_id}/{paths['preview'].name}",
                     "style": OPENAI_SCENE_MODE,
                     "style_label": openai_scene.DISPLAY_LAYOUTS[display_layout][0],
                     "width": width, "height": height, "seconds": round(time.time() - started, 1),
                 }])
+
+            sticker_output = None
+            if job.get("stick"):
+                # Record the downloadable base assets even if the service restarts mid-sticker.
+                _save_job(dict(job, status="done", stage="完成", progress=100,
+                               finished=time.time(), seconds=round(time.time() - started, 1),
+                               note="左右贴片未完成，基础素材可下载"))
+                try:
+                    progress("sticker_plan")
+                    background = folder / paths["background"].name
+                    sticker_plan = openai_scene_stickers.design(background)
+                    progress("sticker_render")
+                    job["sticker_plan"] = sticker_plan
+                    output = Path(temp) / "stickers"
+                    openai_scene_stickers.generate(
+                        background, folder / paths["preview"].name, sticker_plan, output,
+                    )
+                    sticker_output = output
+                except Cancelled:
+                    raise
+                except openai_scene.OpenAISceneError as error:
+                    job["note"] = f"左右贴片生成失败，基础素材可下载。{error}"
+                except Exception as error:
+                    print("OpenAI scene stickers failed:", job_id, type(error).__name__, flush=True)
+                    job["note"] = "左右贴片生成失败，基础素材可下载"
+
+            with LOCK:
+                check_cancelled()
+                if sticker_output:
+                    try:
+                        sticker_output.replace(folder / "stickers")
+                    except OSError:
+                        job["note"] = "左右贴片保存失败，基础素材可下载"
+                    else:
+                        decorated = openai_scene_stickers.ASSETS["decorated"][0]
+                        job["results"][0]["url"] = f"/out/jobs/{job_id}/{decorated}"
+                        job["results"][0]["seconds"] = round(time.time() - started, 1)
+                job.update(status="done", stage="完成", progress=100)
     except Cancelled:
         job.update(status="cancelled", stage="已取消")
     except openai_scene.OpenAISceneError as error:
@@ -1251,13 +1294,15 @@ async def generate(payload: dict):
             return JSONResponse({"error": "请先上传或选择一张已保存的背景图"}, status_code=400)
         with Image.open(background) as image:
             aspect = "landscape" if image.width > image.height else "portrait"
-    want_stickers = not (poster or use_openai) and bool(payload.get("stick", layered))
+    want_stickers = payload.get("stick", True) if use_openai else not poster and bool(payload.get("stick", layered))
+    if use_openai and not isinstance(want_stickers, bool):
+        return JSONResponse({"error": "左右贴片开关必须是布尔值"}, status_code=400)
     arrange_mode = payload.get("arrange") or "single"
     scene_reference_id = None if materials else payload.get("scene_reference_id")
     if scene_reference_id is not None and not _scene_reference_path(scene_reference_id):
         return JSONResponse({"error": "参考场景图已失效，请重新上传或移除"}, status_code=400)
     job_id = time.strftime("%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:4]
-    if want_stickers and not layered:
+    if want_stickers and not (layered or use_openai):
         try:
             import threading as _th
             _sp = {"lang": lang, "price": price,

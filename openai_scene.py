@@ -142,43 +142,55 @@ def _product_image(product_path):
     return raw, media_type
 
 
-def analyze(product_path, display_layout=DEFAULT_DISPLAY_LAYOUT):
-    """Return the product analysis and final background and foreground prompts."""
-    layout_label, layout_rule = DISPLAY_LAYOUTS[display_layout]
-    raw, media_type = _product_image(product_path)
+def _analyze_image(raw, media_type, *, instructions, prompt, schema_name, fields):
     image_url = f"data:{media_type};base64," + base64.b64encode(raw).decode("ascii")
     response = _request("/responses", 90, json={
         "model": os.environ.get("OPENAI_SCENE_TEXT_MODEL") or DEFAULT_TEXT_MODEL,
-        "instructions": f"{_ANALYSIS_INSTRUCTIONS}\n本次前景选用{layout_label}。{layout_rule}",
+        "instructions": instructions,
         "input": [{"role": "user", "content": [
-            {"type": "input_text", "text": "分析这张商品图，设计一套竖版电商直播海报和商品展台。"},
+            {"type": "input_text", "text": prompt},
             {"type": "input_image", "image_url": image_url, "detail": "high"},
         ]}],
         "text": {"format": {
-            "type": "json_schema", "name": "live_scene", "strict": True,
+            "type": "json_schema", "name": schema_name, "strict": True,
             "schema": {
-                "type": "object", "properties": _SCENE_FIELDS,
-                "required": list(_SCENE_FIELDS), "additionalProperties": False,
+                "type": "object", "properties": fields,
+                "required": list(fields), "additionalProperties": False,
             },
         }},
         "store": False,
     })
     if response.get("status") != "completed":
-        raise OpenAISceneError("OpenAI 未完成商品分析。")
+        raise OpenAISceneError("OpenAI 未完成读图分析。")
     text_parts = []
     for item in response.get("output") or []:
         if item.get("type") != "message":
             continue
         for content in item.get("content") or []:
             if content.get("type") == "refusal":
-                raise OpenAISceneError("OpenAI 无法分析这张商品图。")
+                raise OpenAISceneError("OpenAI 无法分析这张参考图。")
             if content.get("type") == "output_text":
                 text_parts.append(content.get("text", ""))
     try:
         plan = json.loads("".join(text_parts))
     except (TypeError, ValueError):
-        raise OpenAISceneError("OpenAI 没有返回有效的布景方案。") from None
-    if not isinstance(plan, dict) or any(
+        raise OpenAISceneError("OpenAI 没有返回有效的读图结果。") from None
+    if not isinstance(plan, dict):
+        raise OpenAISceneError("OpenAI 没有返回有效的读图结果。")
+    return plan
+
+
+def analyze(product_path, display_layout=DEFAULT_DISPLAY_LAYOUT):
+    """Return the product analysis and final background and foreground prompts."""
+    layout_label, layout_rule = DISPLAY_LAYOUTS[display_layout]
+    raw, media_type = _product_image(product_path)
+    plan = _analyze_image(
+        raw, media_type,
+        instructions=f"{_ANALYSIS_INSTRUCTIONS}\n本次前景选用{layout_label}。{layout_rule}",
+        prompt="分析这张商品图，设计一套竖版电商直播海报和商品展台。",
+        schema_name="live_scene", fields=_SCENE_FIELDS,
+    )
+    if any(
         not isinstance(plan.get(field), str) or not plan[field].strip()
         for field in _SCENE_FIELDS if field != "palette"
     ):

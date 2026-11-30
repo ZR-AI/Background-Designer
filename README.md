@@ -7,10 +7,13 @@
 1. GPT 通过 Responses API 读取商品图，识别商品名称、品类和主色，自动生成中文主标题、简短商品名条，以及配套的背景和前景提示词。
 2. OpenAI Image API 先生成竖版电商海报背景。顶部是立体大标题和圆角商品名条，渐变色、立体装饰与光带围在画面边缘，中央保留干净的数字人口播区域。再参照商品图和海报配色，在低矮圆润的展台上陈列三件同款商品，作为画面下方的透明前景。默认「阶梯错层」，主商品靠前、两侧高低错开。也可选「扇形陈列」，三件商品沿同一椭圆台面展开。每次任务按选定方式生成一版。
 3. 后端把两个图层放到同一张 **1440 × 2560** 画布上，直接叠加生成预览。数字人口播的叠放顺序从底到顶为 **背景 → 数字人透明图层 → 展台与商品前景**。
+4. 默认勾选「生成左右竖版贴片」。基础素材可下载后，GPT 读取这次生成的背景，分析颜色、光效和两侧可用位置。生图模型生成配套的窄长竖牌，项目将「甄选正品」「快速送达」「火爆甩卖」「先到先得」的四个字分别从上到下排版。左右各两张竖牌，从标题下方紧凑排到商品上方，中央留给数字人。启用时额外调用一次读图和一次生图。
 
-素材区可分别下载 `scene_background.png`、`scene_foreground.png` 和 `scene_preview.png`，也可查看两条生图提示词。图层和包含提示词的 `job.json` 保存在 `out/jobs/<任务ID>/`。默认文本模型是 `gpt-6.2-sol`，图像模型是 `gpt-image-2.6-flare`，画质是 `medium`。更换图像模型时，需要支持 1440 × 2560 和透明背景输出。
+素材区可分别下载 `scene_background.png`、`scene_foreground.png` 和 `scene_preview.png`，也可查看生图提示词。贴片完成后会增加 `stickers/scene_stickers.png`（透明贴片层）和 `stickers/scene_decorated.png`（含贴片整图）。合成数字人时，可在商品前景上方再叠加透明贴片层。贴片生成失败时，仍可下载基础素材。
 
-通过接口调用时，先向 `POST /api/upload` 提交一张 `file` 和表单字段 `scene_mode=openai_scene`，再向 `POST /api/generate` 提交 `{"id":"<商品ID>","scene_mode":"openai_scene"}`。可选字段 `display_layout` 支持 `tiered`（默认阶梯错层）和 `fan`（扇形陈列）。用 `GET /api/job/{job_id}` 查看进度和 `scene_plan`，其中 `headline` 和 `product_caption` 分别是海报主标题和商品名条文案。用 `GET /api/assets/{job_id}` 获取素材。
+图层和包含提示词的 `job.json` 保存在 `out/jobs/<任务ID>/`。默认文本模型是 `gpt-6.2-sol`，图像模型是 `gpt-image-2.6-flare`，画质是 `medium`。更换图像模型时，需要支持 1440 × 2560 和透明背景输出。贴片中文排版使用系统中文字体，例如 Noto Sans CJK SC。
+
+通过接口调用时，先向 `POST /api/upload` 提交一张 `file` 和表单字段 `scene_mode=openai_scene`，再向 `POST /api/generate` 提交 `{"id":"<商品ID>","scene_mode":"openai_scene"}`。可选字段 `display_layout` 支持 `tiered`（默认阶梯错层）和 `fan`（扇形陈列），传入 `"stick": false` 可跳过左右贴片。用 `GET /api/job/{job_id}` 查看进度、`scene_plan` 和 `sticker_plan`，用 `GET /api/assets/{job_id}` 获取素材。
 
 ## 自带背景
 
