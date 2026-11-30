@@ -1,12 +1,39 @@
 # H3 直播间布景生成器（LiveBG）
 
-页面默认打开「海报直播素材」。商品图可一次多选，也可分次追加，每组最多 5 张。页面逐张显示已上传的图片，打开历史任务时可看到当时使用的图片组。确认后点击「生成直播素材」。
+## OpenAI 自动布景
 
-1. DeepSeek 读取商品图和 RunningHub 应用 `2061830392012955649` 的默认提示词，生成适合商品的标题、标语和海报提示词。该应用生成竖屏海报作为背景。
-2. 现有 MiniMax H3 工作流接收商品参考图，生成带商品的展台，再去掉纯色衬底，保存透明前景。
+在项目的 `.env` 中设置 `OPENAI_API_KEY`，重启 `./start.sh`。打开页面，选择「OpenAI 自动布景」，上传一张商品图，点击生成。这个模式只需 OpenAI 的密钥，配置后页面会默认选中。
+
+1. GPT 通过 Responses API 读取商品图，识别商品名称、品类和主色，自动生成中文主标题、简短商品名条，以及配套的背景和前景提示词。
+2. OpenAI Image API 先生成竖版电商海报背景。顶部是立体大标题和圆角商品名条，渐变色、立体装饰与光带围在画面边缘，中央保留干净的数字人口播区域。再参照商品图和海报配色，在低矮圆润的展台上陈列三件同款商品，作为画面下方的透明前景。默认「阶梯错层」，主商品靠前、两侧高低错开。也可选「扇形陈列」，三件商品沿同一椭圆台面展开。每次任务按选定方式生成一版。
+3. 后端把两个图层放到同一张 **1440 × 2560** 画布上，直接叠加生成预览。数字人口播的叠放顺序从底到顶为 **背景 → 数字人透明图层 → 展台与商品前景**。
+
+素材区可分别下载 `scene_background.png`、`scene_foreground.png` 和 `scene_preview.png`，也可查看两条生图提示词。图层和包含提示词的 `job.json` 保存在 `out/jobs/<任务ID>/`。默认文本模型是 `gpt-6.2-sol`，图像模型是 `gpt-image-2.6-flare`，画质是 `medium`。更换图像模型时，需要支持 1440 × 2560 和透明背景输出。
+
+通过接口调用时，先向 `POST /api/upload` 提交一张 `file` 和表单字段 `scene_mode=openai_scene`，再向 `POST /api/generate` 提交 `{"id":"<商品ID>","scene_mode":"openai_scene"}`。可选字段 `display_layout` 支持 `tiered`（默认阶梯错层）和 `fan`（扇形陈列）。用 `GET /api/job/{job_id}` 查看进度和 `scene_plan`，其中 `headline` 和 `product_caption` 分别是海报主标题和商品名条文案。用 `GET /api/assets/{job_id}` 获取素材。
+
+## 自带背景
+
+选择「自带背景」。上传一张背景，或在下拉框选择已保存的背景，再上传 1–5 张商品图。背景保存为本地 PNG，服务重启后可继续选择。可选文案语言、价格和独立贴片。
+
+1. DeepSeek 同时读取背景和商品图，为展台造型、配色、光线及商品陈列润色提示词。沿用 MiniMax H3 工作流生成展台与商品，抠出透明前景并贴齐画布底部。
+2. DeepSeek 根据商品图生成标题，参考背景的配色设计横幅。本地把标题排版到独立横幅。勾选贴片时，继续沿用原贴片生成器输出各张贴片。
+3. DeepSeek 润色融合提示词，RunningHub 应用 `2032501232161525762` 接收背景和前景。最终整图借用融合结果的边缘光影，把全宽商品前景固定在底部、独立横幅固定在顶部，保留中间的直播空间。
+
+素材区可下载原背景、透明前景、顶部横幅、贴片、工作流融合图和最终整图。背景库保存在 `uploads/backgrounds/`，各任务输出保存在 `out/jobs/<任务ID>/`。
+
+接口调用时，向 `POST /api/backgrounds` 上传表单字段 `file`，用 `GET /api/backgrounds` 查询已保存素材。向 `POST /api/generate` 传入商品 `id`、`"scene_mode": "layered"` 和 `background_id`，可指定 `lang`、`price` 和 `stick`。
+
+## 自动海报
+
+页面的「自动海报」可从商品图生成背景。商品图可一次多选，也可分次追加，每组最多 5 张。大标题按所选语言生成，靠近画布最上沿。价格可选填，填写后带货币符号并入标题。「自定义海报文字」按行输入，单独生成文案贴片。打开历史任务时会恢复当时的输入。
+
+1. DeepSeek 读取商品图和 RunningHub 应用 `2061830392012955649` 的默认提示词，设计 3D 卡通海报的艺术字标题、满版渐变底色和四周插画。中央显露连续的底色，留作主播空间。
+2. 现有 MiniMax H3 工作流接收商品参考图，按商品体积、品类和包装形态生成分组错层的展台陈列，再去掉纯色衬底，保存透明前景。
 3. DeepSeek 看实际背景和前景并润色合成提示词。RunningHub 应用 `2032501232161525762` 根据这些参考图生成整图。
+4. 填写自定义文字时，DeepSeek 读取实际背景，参考配色、材质和字形写贴片提示词，并结合整图找摆放位置。沿用旧流程的贴片工作流生成透明 PNG，再将贴片叠到整图。
 
-每次任务的 `out/jobs/<任务ID>/` 提供 `background.png`、`foreground.png` 和 `composite.png`。素材区支持单张下载。接口调用时，在 `POST /api/generate` 中传入商品 `id` 和 `"scene_mode": "poster"`。
+每次任务的 `out/jobs/<任务ID>/` 提供 `background.png`、`foreground.png` 和 `composite.png`。有自定义文案时还提供独立的 `custom_sticker.png`。素材区支持单张下载。接口调用时，在 `POST /api/generate` 中传入商品 `id` 和 `"scene_mode": "poster"`，可一并传入 `lang`、`price` 和多行字符串 `extra_copy`。
 
 页面的「原直播间布景」入口提供以下流程。
 
@@ -28,8 +55,8 @@
 | --- | --- |
 | Python | 3.10+ |
 | 系统工具 | `tesseract-ocr`（可选，OCR 校验用） |
-| 网络 | 能访问 `api.deepseek.com`、`www.runninghub.cn` |
-| 账号 | RunningHub API Key（画图）、DeepSeek API Key（写文案/看图） |
+| 网络 | OpenAI 自动布景访问 `api.openai.com`，其他模式访问 `api.deepseek.com`、`www.runninghub.cn` |
+| 账号 | OpenAI 自动布景使用 OpenAI API Key，其他模式使用 RunningHub 和 DeepSeek API Key |
 
 安装依赖：
 
@@ -50,8 +77,9 @@ export PORT=3099
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
-| `RH_API_KEY` | — | RunningHub API Key（必填） |
-| `DEEPSEEK_API_KEY` | — | DeepSeek API Key（必填；也可写在 `~/.dsh/.credentials.yaml`） |
+| `OPENAI_API_KEY` | — | OpenAI 自动布景所需的服务端密钥 |
+| `RH_API_KEY` | — | 使用 RunningHub 的模式所需密钥 |
+| `DEEPSEEK_API_KEY` | — | 使用 DeepSeek 的模式所需密钥，也可写在 `~/.dsh/.credentials.yaml` |
 | `PORT` | `3099` | 监听端口 |
 | `H3_PIPELINE2` | `1` | 新链路（SAM3/商品抠图 + 形态判定） |
 | `H3_PIPELINE2_BG` | `0` | 背景是否走 pipeline2（默认走整图链路） |
@@ -92,11 +120,11 @@ sudo systemctl enable --now h3livebg
 | `static/` | 前端页面（`index.html`） |
 | `hosts/` | 主播抠图素材（`cut_*.png`） |
 | `vendor/` | `runninghub_client.py`（RunningHub 客户端） |
-| `uploads/` | 上传的商品图 |
+| `uploads/` | 上传的商品图和本地背景库 |
 | `fg/` | 商品抠图、贴片等素材缓存 |
 | `out/jobs/<任务ID>/` | 每次生成的背景图、分层、摆拍图、合成图 |
 
-以上三个运行目录会自动创建，可随时清空（只影响历史缓存）。
+运行目录会自动创建。`uploads/backgrounds/` 存放用户保存的背景素材。
 
 ## 6. 主要接口
 

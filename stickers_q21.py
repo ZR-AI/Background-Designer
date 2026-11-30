@@ -1,8 +1,13 @@
 import os
 """用 Qwen-Image 2.1 生成贴片（中文更准、无提示词泄漏），绿幕底 → 抠图。"""
 import sys, os, random
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from PIL import Image
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import q21_pub, chroma, ocr
+import q21_pub, chroma, matte, ocr, rh_h3
 
 SHAPES = [
  "横向长条、圆角、浅木色底 + 深色细描边",
@@ -40,6 +45,34 @@ def _palette_txt(palette):
 
 NO_PRODUCT = ("这是一张**纯图形贴片**：画面里不能出现任何商品、包装、实物、照片、人物，"
               "只能是色块 + 文字 + 描边 + 简单装饰线。")
+
+
+def generate_cutout(prompt, out, use_qwen=True):
+    """沿用旧流程的 Qwen / H3 贴片生图，导出独立透明 PNG。"""
+    out = Path(out)
+    with TemporaryDirectory(dir=out.parent) as temporary:
+        raw = Path(temporary) / "raw.png"
+        if use_qwen:
+            try:
+                reference = Path(temporary) / "reference.png"
+                Image.new("RGB", (512, 512), "white").save(reference)
+                q21_pub.edit(prompt, str(reference), str(raw), ratio="16:9")
+            except Exception:
+                use_qwen = False
+        if not use_qwen:
+            rh_h3.run(prompt, str(raw), width=1536, height=864, seed=random.randrange(10**9), verbose=False)
+        with Image.open(raw) as source:
+            sticker = source.convert("RGBA")
+        if sticker.getchannel("A").getextrema()[0] == 255:
+            sticker = matte.remove_plain_bg(raw, tol=45)
+        alpha = sticker.getchannel("A")
+        bounds = alpha.point(lambda value: 255 if value >= 32 else 0).getbbox()
+        if bounds is None or alpha.getextrema()[0] == 255:
+            raise RuntimeError("贴片未生成可用的透明轮廓")
+        prepared = Path(temporary) / out.name
+        sticker.crop(bounds).save(prepared)
+        prepared.replace(out)
+
 
 def banner(text1, text2, ref, out, idx=0, palette=None):
     style = SHAPES[idx % len(SHAPES)]

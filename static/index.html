@@ -103,9 +103,12 @@
   .fields{display:flex; flex-direction:column; gap:8px}
   .fields select{background:#141417; border:1px solid var(--line2); color:var(--ink); border-radius:9px;
       padding:9px 11px; font-size:12.5px; outline:none}
-  .fields input{background:#141417; border:1px solid var(--line2); color:var(--ink); border-radius:9px;
+  .fields input,.fields textarea{background:#141417; border:1px solid var(--line2); color:var(--ink); border-radius:9px;
       padding:9px 11px; font-size:12.5px; outline:none}
-  .fields input:focus{border-color:var(--accent)}
+  .fields textarea{font-family:inherit; line-height:1.5; resize:vertical}
+  .fields input:focus,.fields select:focus,.fields textarea:focus{border-color:var(--accent)}
+  .fields label{font-size:12px; color:var(--muted)}
+  .fields .field-hint{font-size:11px; color:var(--muted)}
   .fields .row2{display:grid; grid-template-columns:1fr 1fr; gap:8px}
   .cmpl{margin-top:8px; font-size:11.5px; line-height:1.55}
   .cmpl .row{display:flex; gap:6px; align-items:flex-start; padding:5px 8px; border-radius:7px; margin-top:5px}
@@ -209,8 +212,18 @@
     background-size:220% 100%; animation:sk 1.4s infinite}
   @keyframes sk{0%{background-position:120% 0}100%{background-position:-120% 0}}
   .step.adv{display:none !important}
-  .poster-input .legacy-input, .poster-result .legacy-result {display:none !important}
+  .material-input .legacy-input, .poster-result .legacy-result {display:none !important}
+  body:not(.material-input) .material-only {display:none !important}
   body:not(.poster-input) .poster-only {display:none !important}
+  body:not(.layered-input) .layered-only, body:not(.layered-result) .layered-result-only {display:none !important}
+  body:not(.openai-input) .openai-only, .openai-input .openai-hide {display:none !important}
+  #workflow{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #workflow button:nth-child(3){border-left:0}
+  #workflow button:nth-child(n+3){border-top:1px solid var(--line2)}
+  #openaiSceneHint{display:block; margin-top:8px; font-size:11.5px; color:var(--muted); line-height:1.5}
+  .background-picker{display:grid; gap:8px; margin-top:8px}
+  .background-picker .sel{min-width:0; width:100%}
+  .background-picker .scene-ref-thumb{width:54px; height:70px; object-fit:contain}
   .chk{display:flex; align-items:center; gap:8px; margin-top:10px; font-size:12px; color:#b9b4ab}
   .chk input{accent-color:var(--accent)}
   .chips{display:flex; flex-wrap:wrap; gap:7px}
@@ -344,6 +357,9 @@
   .btn:hover{border-color:#50505a; background:rgba(255,255,255,.03)}
   .btn.pri{background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600; text-align:center}
   .promptbox{font-family:var(--mono); font-size:10.5px; line-height:1.75; color:#8f8b83; border:1px solid var(--line); border-radius:10px; padding:12px; max-height:210px; overflow:auto; background:rgba(0,0,0,.25)}
+  .asset-prompts{margin-top:14px; color:var(--ink); font-size:12px}
+  .asset-prompts summary{width:fit-content; cursor:pointer}
+  .asset-prompts .promptbox{margin-top:8px; white-space:pre-wrap; overflow-wrap:anywhere}
   .hostbox{border-top:1px solid var(--line); padding-top:16px; margin-top:2px}
   .hb-h{font-size:12px; color:#cfcac0; letter-spacing:.08em; margin-bottom:10px}
   .hb-list{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px}
@@ -363,13 +379,13 @@
   @media (max-width:1000px){ main{grid-template-columns:1fr} .panel{border-right:0;border-bottom:1px solid var(--line)} }
 </style>
 </head>
-<body class="poster-input poster-result">
+<body class="material-input layered-input poster-result layered-result">
 <header>
   <div class="brand">
     <h1>直播素材生成</h1>
-    <p>商品图 → 海报背景 → 商品前景 → 完整整图</p>
+    <p id="brandFlow">背景 → 商品前景 → 横幅与贴片 → 完整整图</p>
   </div>
-  <div class="head-right">
+  <div class="head-right openai-hide">
     <div class="pill"><span class="dot"></span>RunningHub 就绪</div>
     <div class="pill">余额 <span class="mono" id="pts">—</span></div>
   </div>
@@ -379,12 +395,31 @@
   <aside class="panel">
     <div class="step">
       <div class="seg" id="workflow">
-        <button type="button" data-mode="poster" class="on" aria-pressed="true">海报直播素材</button>
+        <button type="button" data-mode="layered" class="on" aria-pressed="true">自带背景</button>
+        <button type="button" data-mode="poster" aria-pressed="false">自动海报</button>
         <button type="button" data-mode="legacy" aria-pressed="false">原直播间布景</button>
+        <button type="button" data-mode="openai_scene" aria-pressed="false">OpenAI 自动布景</button>
+      </div>
+      <small id="openaiSceneHint" class="openai-only" role="status"></small>
+    </div>
+    <div class="step layered-only">
+      <div class="step-h"><span class="step-t">背景素材</span></div>
+      <div class="background-picker">
+        <select id="backgroundSelect" class="sel" aria-label="选择已保存的背景">
+          <option value="">选择已保存的背景</option>
+        </select>
+        <div class="scene-ref-row">
+          <img id="backgroundThumb" class="scene-ref-thumb" alt="所选背景预览" hidden />
+          <div class="scene-ref-copy"><small id="backgroundHint" role="status">上传的图片将保存在本机</small></div>
+          <div class="scene-ref-actions">
+            <button type="button" class="btn" id="backgroundPick">上传背景</button>
+            <input type="file" id="backgroundFile" accept="image/*" hidden />
+          </div>
+        </div>
       </div>
     </div>
     <div class="step">
-      <div class="step-h"><span class="step-n">01</span><span class="step-t">商品图</span><span class="hint" id="upHint" role="status">最多 5 张</span></div>
+      <div class="step-h"><span class="step-t">商品图</span><span class="hint" id="upHint" role="status">最多 5 张</span></div>
       <button class="drop" id="drop" type="button">
         <svg class="ph" viewBox="0 0 24 24" fill="none" stroke="#8f8b83" stroke-width="1.3"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg>
         <small id="dropLabel">选择或拖入商品图，可多选</small>
@@ -408,23 +443,41 @@
       </div>
       <div class="fields legacy-input" style="margin-top:10px">
         <input id="fName" placeholder="商品名称（自动识别，可改）" />
-        <input id="fPriceMain" inputmode="numeric" placeholder="只填数字，例如 546" />
-        <div id="priceHint" style="margin:6px 2px 0;font-size:11.5px;line-height:1.45;color:#e0a94f">
-          ⚠ 价格只填数字，<b>不要带货币符号</b>；符号会按所选语言自动加（如 546 → ฿546 / ¥546 / $546）
-        </div>
       </div>
-      <div id="refwarn" style="display:none;margin-top:8px;font-size:11.5px;line-height:1.5;
+      <div id="refwarn" class="openai-hide" style="display:none;margin-top:8px;font-size:11.5px;line-height:1.5;
         background:rgba(200,140,60,.10);border:1px solid rgba(200,140,60,.35);border-radius:8px;padding:7px 9px"></div>
-      <div class="ana" id="ana">
+      <div class="ana openai-hide" id="ana">
         <div class="ana-row"><div class="ana-steps" id="anaSteps"></div><b id="anaPct">6%</b></div>
         <div class="ana-track"><i id="anaBar"></i></div>
       </div>
     </div>
 
-    <div class="step legacy-input">
-      <div class="step-h"><span class="step-n">02</span><span class="step-t">贴片文案</span><span class="hint">文案将按商品自动生成</span></div>
+    <div class="step fields openai-only">
+      <label for="openaiDisplayLayout">商品陈列</label>
+      <select id="openaiDisplayLayout" class="sel">
+        <option value="tiered">阶梯错层</option>
+        <option value="fan">扇形陈列</option>
+      </select>
+    </div>
+
+    <div class="step openai-hide">
+      <div class="step-h"><span class="step-t">文案设置</span></div>
       <div class="fields">
+        <label for="fLang">文案语言</label>
         <select id="fLang" class="sel"></select>
+        <label for="fPriceMain">价格（选填）</label>
+        <input id="fPriceMain" inputmode="decimal" placeholder="例如 546 或 29.90" aria-describedby="priceHint" />
+        <span id="priceHint" class="field-hint">货币符号按文案语言自动添加。<span class="poster-only">填写后，金额并入海报大标题。</span><span class="layered-only">填写后，金额显示在顶部横幅。</span></span>
+        <label for="fExtraCopy" class="poster-only">自定义海报文字（选填）</label>
+        <textarea id="fExtraCopy" class="poster-only" rows="3" wrap="soft" placeholder="竹纤维清洁布&#10;28x28cm" aria-describedby="extraCopyHint"></textarea>
+        <span id="extraCopyHint" class="field-hint poster-only">每行一条。背景生成后，文字会做成与背景搭配的独立贴片。</span>
+      </div>
+      <label class="chk layered-only"><input type="checkbox" id="layeredStickers" checked /> 同时生成可单独下载的贴片</label>
+    </div>
+
+    <div class="step legacy-input">
+      <div class="step-h"><span class="step-t">贴片文案</span><span class="hint">文案将按商品自动生成</span></div>
+      <div class="fields">
         <div id="copyFields" style="display:none">
           <input id="fTitle" /><input id="fSub" /><input id="fPromo" />
         </div>
@@ -523,7 +576,9 @@
     </div>
     <div id="histPanel" class="hist"></div>
     <div class="stages" id="stages">
-      <span data-s="bg">背景</span><i></i><span data-s="fg">前景</span><i></i><span data-s="comp">合成</span><i class="legacy-result"></i><span data-s="stick" class="legacy-result">贴片</span>
+      <span data-s="bg">背景</span><i></i><span data-s="fg">前景</span>
+      <i class="layered-result-only"></i><span data-s="stick" class="layered-result-only">横幅与贴片</span>
+      <i></i><span data-s="comp">合成</span><i class="legacy-result"></i><span data-s="stick" class="legacy-result">贴片</span>
     </div>
     <div class="pvbar legacy-result" id="fgbar"></div>
     <div class="pvbar legacy-result" id="viewbar">
@@ -539,8 +594,9 @@
       </span>
     </div>
     <div id="empty" class="empty">
-      <b class="poster-only">还没有直播素材</b>
+      <b class="material-only">还没有直播素材</b>
       <span class="poster-only">上传商品图，生成一组竖屏海报背景、透明前景和完整整图。</span>
+      <span class="layered-only">选择背景并上传商品图，生成带展台和顶部横幅的完整整图。</span>
       <b class="legacy-input">还没有布景</b>
       <span class="legacy-input">左边放一张商品图，选好品类和氛围后生成直播间布景。</span>
       <div class="samples legacy-input">
@@ -621,28 +677,43 @@ var LAYERS = {list:[]};
 function addLayer(src, kind){ return window.__addLayerImpl && window.__addLayerImpl(src, kind); }
 function renderLayers(){ return window.__renderLayersImpl && window.__renderLayersImpl(); }
 function buildOverlays(card, layout, fg){ return window.__buildOverlaysImpl && window.__buildOverlaysImpl(card, layout, fg); }
-const state = { pid:null, purl:null, cat:null, styles:new Set(["premium"]), host:"center", framing:"close", sceneMode:"booth", view:"comp", stickBanner:"", aspect:"portrait", count:1, job:null, timer:null, sceneReference:null, sceneUploading:false, workflow:"poster", jobMode:"poster", generating:false };
+const state = { pid:null, purl:null, cat:null, styles:new Set(["premium"]), host:"center", framing:"close", sceneMode:"booth", view:"comp", stickBanner:"", aspect:"portrait", count:1, job:null, timer:null, sceneReference:null, sceneUploading:false, workflow:"layered", jobMode:"layered", generating:false, background:null, backgrounds:[], backgroundUploading:false };
 const PRODUCT_IMAGE_LIMIT=5;
+const OPENAI_SCENE="openai_scene";
 state.productImages=[];
 state.productUploading=false;
+state.openaiSceneReady=null;
+state.workflowSelected=false;
+
+function isMaterialMode(mode){ return mode==="poster" || mode==="layered" || mode===OPENAI_SCENE; }
+function productImageLimit(){ return state.workflow===OPENAI_SCENE ? 1 : PRODUCT_IMAGE_LIMIT; }
 
 function selectWorkflow(mode){
+  const openai=mode===OPENAI_SCENE;
+  const wasOpenai=state.workflow===OPENAI_SCENE;
   state.workflow=mode;
-  const poster=mode==="poster";
-  document.body.classList.toggle("poster-input", poster);
+  document.body.classList.toggle("material-input", isMaterialMode(mode));
+  document.body.classList.toggle("poster-input", mode==="poster");
+  document.body.classList.toggle("layered-input", mode==="layered");
+  document.body.classList.toggle("openai-input", openai);
   document.querySelectorAll("#workflow button").forEach(button=>{
     const selected=button.dataset.mode===mode;
     button.classList.toggle("on", selected);
     button.setAttribute("aria-pressed", String(selected));
   });
-  $("#goLabel").textContent=poster ? "生成直播素材" : "开始布景";
+  $("#brandFlow").textContent=openai ? "商品分析 → 背景与透明前景 → 合成预览" : "背景 → 商品前景 → 横幅与贴片 → 完整整图";
+  $("#goLabel").textContent=openai ? "生成直播场景" : isMaterialMode(mode) ? "生成直播素材" : "开始布景";
+  renderProductImages();
   refreshGo();
+  if(wasOpenai && !openai) loadPoints();
 }
 
 function showResultMode(mode){
   state.jobMode=mode;
-  document.body.classList.toggle("poster-result", mode==="poster");
-  $("#stTitle").textContent=mode==="poster" ? "直播素材" : "布景结果";
+  document.body.classList.toggle("poster-result", isMaterialMode(mode));
+  document.body.classList.toggle("layered-result", mode==="layered");
+  $("#stTitle").textContent=mode===OPENAI_SCENE ? "直播场景" : isMaterialMode(mode) ? "直播素材" : "布景结果";
+  $("#again").textContent=mode===OPENAI_SCENE ? "重新生成 ↻" : "换一批 ↻";
 }
 
 function showRefWarn(){
@@ -659,6 +730,12 @@ function fmt(n){ return n==null? "—" : Number(n).toLocaleString("zh-CN",{maxim
 
 async function boot(){
   const m = await (await fetch("/api/meta")).json();
+  state.openaiSceneReady=m.openai_scene_ready===true;
+  if(state.openaiSceneReady && !state.workflowSelected && !state.pid && !state.productUploading){
+    selectWorkflow(OPENAI_SCENE);
+  }else{
+    refreshGo();
+  }
   $("#cats").innerHTML = m.categories.map(c=>`<button class="chip" data-cat="${c.id}">${c.label}</button>`).join("");
   $("#styles").innerHTML = m.styles.map((s,i)=>`<button class="chip${i===0?" on":""}" data-style="${s.id}">${s.label}</button>`).join("");
   document.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{
@@ -683,7 +760,7 @@ async function boot(){
     b.classList.add("on"); state.host=b.dataset.v;
     if(PV.host) applyPreview();
   });
-  async function loadAssets(){
+  async function loadAssets(scenePlan){
     const id=state.job;
     if(!id) return;
     if(state.pendingAssets) return;
@@ -691,7 +768,11 @@ async function boot(){
     try{
       const d=await (await fetch("/api/assets/"+id)).json();
       if(state.job!==id) return;
-      const G=d.scene_mode==="poster" ? [["composites","完整整图"],["backgrounds","海报背景"],["foregrounds","透明前景"]]
+      const G=d.scene_mode==="layered" ? [["composites","完整整图"],["backgrounds","原背景"],["foregrounds","透明前景"],
+               ["banners","顶部商品横幅"],["stickers","贴片"],["reference_composites","全能参考融合图"]]
+             : d.scene_mode==="poster" ? [["composites","完整整图"],["backgrounds","海报背景"],["foregrounds","透明前景"],
+               ["stickers","自定义文案贴片"]]
+             : d.scene_mode===OPENAI_SCENE ? [["backgrounds","背景"],["foregrounds","透明前景"],["composites","合成预览"]]
              : [["backgrounds","背景图（整图）"],["layers","分层（背景 / 透明前景）"],
                ["productshots","商品摆放（堆叠）"],["productcut","商品透明图（PNG）"],
                ["tablepreviews","贴到台面（预览）"],
@@ -702,11 +783,11 @@ async function boot(){
         else all.push(it); });});
       const dlUrl=u=>"/api/download?p="+encodeURIComponent(u.split("?")[0])+"&name="+
         encodeURIComponent(u.split("?")[0].split("/").pop());
-      if(d.scene_mode==="poster" && !all.length){ box.style.display="none"; return; }
+      if(isMaterialMode(d.scene_mode) && !all.length){ box.style.display="none"; return; }
       let html=`<div class="hd"><div><h3>全部图片 · ${all.length} 张</h3>
         <div class="sub">每张都标了「下载」；PNG 以附件形式下载，透明通道不会丢（别用右键另存）</div></div>
         <button class="allbtn" id="dlAll">全部下载（${all.length}）</button>
-        ${d.scene_mode==="poster" ? "" : '<button class="allbtn" id="mkSplit" style="margin-left:8px">拆分第 1 张（前景/背景）</button>'}</div>`;
+        ${isMaterialMode(d.scene_mode) ? "" : '<button class="allbtn" id="mkSplit" style="margin-left:8px">拆分第 1 张（前景/背景）</button>'}</div>`;
       for(const [k,label] of G){
         const arr=d[k]||[]; if(!arr.length) continue;
         html+=`<div class="agroup"><div class="gt">${label} · ${arr.length}</div><div class="arow">`;
@@ -730,6 +811,17 @@ async function boot(){
         html+=`</div></div>`;
       }
       box.innerHTML=html;
+      if(d.scene_mode===OPENAI_SCENE && scenePlan){
+        const prompts=[["背景提示词",scenePlan.background_prompt],["前景提示词",scenePlan.foreground_prompt]]
+          .filter(([,prompt])=>prompt).map(([label,prompt])=>label+"\n"+prompt);
+        if(prompts.length){
+          const details=document.createElement("details");
+          details.className="asset-prompts";
+          details.innerHTML='<summary>查看生成提示词</summary><div class="promptbox"></div>';
+          details.querySelector(".promptbox").textContent=prompts.join("\n\n");
+          box.append(details);
+        }
+      }
       document.querySelectorAll("#assets .athumb img").forEach(el=>el.onclick=()=>window.open(el.closest(".athumb").dataset.url,"_blank"));
       const sp=$("#mkSplit");
       if(sp) sp.onclick=async()=>{
@@ -749,12 +841,13 @@ async function boot(){
   }
   function setStage(name, mode){
     const bar=$("#stages"); if(!bar) return; bar.classList.add("on");
-    const order=["bg","fg","comp","stick"];
+    const order=state.jobMode==="layered" ? ["bg","fg","stick","comp"] : ["bg","fg","comp","stick"];
     const idx=order.indexOf(name);
-    bar.querySelectorAll("span").forEach((el,i)=>{
+    bar.querySelectorAll("span").forEach(el=>{
+      const step=order.indexOf(el.dataset.s);
       el.classList.remove("act","done");
-      if(order[i]<idx) el.classList.add("done");
-      else if(order[i]===idx) el.classList.add(mode==="done"?"done":"act");
+      if(step<idx) el.classList.add("done");
+      else if(step===idx) el.classList.add(mode==="done"?"done":"act");
     });
   }
   function setBusy(on, title, detail){
@@ -768,7 +861,7 @@ async function boot(){
     e.stopPropagation();
     const card=b.closest(".card"); const img=card.querySelector("img"); if(!img) return;
     let url=img.src.split("?")[0];
-    if(state.jobMode!=="poster" && LAYERS.list.length && card.dataset.idx!==undefined){
+    if(!isMaterialMode(state.jobMode) && LAYERS.list.length && card.dataset.idx!==undefined){
       try{
         const body={job_id:state.job, idx:+card.dataset.idx, host:PV.host||"female_sit", scale:1,
                     guide:false, framing:state.framing, fg:PV.fg, layers:LAYERS.list,
@@ -800,19 +893,30 @@ async function boot(){
       <div class="hrow">`+items.map(it=>`
         <div class="hi ${it.id===state.job?"on":""}" data-id="${it.id}">
           ${it.thumb?`<img src="${it.thumb}" loading="lazy">`:""}
-          <div class="m"><b>${it.name||"未命名商品"}</b>${fmtTime(it.created)} · ${it.status==="error"?'<span style="color:#e07a5f">生成失败</span>':`${it.images??it.count??0} 张`}
-            ${it.scene_mode!=="poster"&&it.status!=="error"&&it.has_goods===false?'<span style="color:#e07a5f">· ⚠ 未出商品层</span>':''}
-            <br>${it.scene_mode==="poster" ? "海报直播素材" : (FRAMING_LABEL[it.framing]||"")+" · "+(it.scene_mode==="booth"?"展台":"实景")}</div>
+          <div class="m"><b></b>${fmtTime(it.created)} · ${it.status==="error"?'<span style="color:#e07a5f">生成失败</span>':`${it.images??it.count??0} 张`}
+            ${!isMaterialMode(it.scene_mode)&&it.status!=="error"&&it.has_goods===false?'<span style="color:#e07a5f">· ⚠ 未出商品层</span>':''}
+            <br>${it.scene_mode===OPENAI_SCENE ? "OpenAI 自动布景" : it.scene_mode==="layered" ? "自带背景" : it.scene_mode==="poster" ? "自动海报" : (FRAMING_LABEL[it.framing]||"")+" · "+(it.scene_mode==="booth"?"展台":"实景")}</div>
         </div>`).join("")+`</div>`;
-    box.querySelectorAll(".hi").forEach(el=>el.onclick=()=>loadJob(el.dataset.id));
+    box.querySelectorAll(".hi").forEach((el,index)=>{
+      el.querySelector(".m b").textContent=items[index].name || "未命名商品";
+      el.onclick=()=>loadJob(el.dataset.id);
+    });
   }
   async function restoreInputs(id){
     // 把左侧输入参数按历史任务复原
     let inp=null;
     try{ inp=await (await fetch("/api/job/"+id+"/input")).json(); }catch(e){}
     if(!inp || inp.error) return;
-    selectWorkflow(inp.scene_mode==="poster" ? "poster" : "legacy");
-    if(inp.scene_mode && inp.scene_mode!=="poster") state.sceneMode=inp.scene_mode;
+    state.workflowSelected=true;
+    selectWorkflow(isMaterialMode(inp.scene_mode) ? inp.scene_mode : "legacy");
+    if(inp.scene_mode && !isMaterialMode(inp.scene_mode)) state.sceneMode=inp.scene_mode;
+    if(inp.scene_mode===OPENAI_SCENE){
+      $("#openaiDisplayLayout").value=inp.display_layout==="fan" ? "fan" : "tiered";
+    }
+    if(inp.scene_mode==="layered"){
+      showBackground(inp.background || null);
+      $("#layeredStickers").checked=!!inp.stick;
+    }
     showSceneReference(inp.scene_reference || null);
     if(inp.pid){
       const images=inp.images || (inp.image ? [inp.image] : []);
@@ -831,13 +935,14 @@ async function boot(){
     }
     if($("#fName")) $("#fName").value = inp.name || "";
     if($("#fPriceMain")) $("#fPriceMain").value = inp.price || "";
+    $("#fExtraCopy").value = inp.extra_copy || "";
     if($("#fLang") && inp.lang) $("#fLang").value = inp.lang;
-    if(inp.scene_mode!=="poster" && $("#fStick") && inp.stick!==undefined) $("#fStick").checked = !!inp.stick;
-    if(inp.analysis){
+    if(!isMaterialMode(inp.scene_mode) && $("#fStick") && inp.stick!==undefined) $("#fStick").checked = !!inp.stick;
+    if(inp.analysis && inp.scene_mode!==OPENAI_SCENE){
       state.analysis = inp.analysis;
       if(inp.category) state.cat = inp.category;
       applyAnalysis(inp.analysis);
-    } else if(state.pid && inp.scene_mode!=="poster"){
+    } else if(state.pid && !isMaterialMode(inp.scene_mode)){
       startAnalysis(state.pid);
     }
     if(inp.styles && inp.styles.length){
@@ -877,18 +982,20 @@ async function boot(){
       el.onclick=()=>lightbox(res);
       grid.appendChild(el);
     });
-    $("#stTitle").textContent = (j.product_name||"历史任务") + (j.scene_mode==="poster" ? " · 直播素材" : " · " + backgrounds.length + " 张");
+    $("#stTitle").textContent = (j.product_name||"历史任务") + (j.scene_mode===OPENAI_SCENE ? " · 直播场景" : isMaterialMode(j.scene_mode) ? " · 直播素材" : " · " + backgrounds.length + " 张");
     $("#stText").textContent = j.status==="error" ? `生成失败：${j.error||"没有生成可用的布景图"}`
       : `历史任务 · ${fmtTime(j.finished)} · 用时 ${j.seconds||0}s`;
-    $("#stageSub").textContent = j.scene_mode==="poster" || backgrounds.length ? "可在素材区下载已生成的图片" : "本次没有生成布景图";
+    $("#stageSub").textContent = j.scene_mode===OPENAI_SCENE && backgrounds.length ? "数字人图层放在背景和透明前景之间"
+      : isMaterialMode(j.scene_mode) && j.scene_mode!==OPENAI_SCENE || backgrounds.length
+        ? "可在素材区下载已生成的图片" : "本次没有生成布景图";
     $("#stBar").style.width="100%"; $("#stPct").textContent="100%";
     $("#viewbar").classList.toggle("on", backgrounds.length>0);
     const dt=$("#dragTip"); if(dt) dt.style.display=backgrounds.length?"block":"none";
     window.__fgMeta = j.fg;
     PV.comps = {};
-    if(backgrounds.length && j.scene_mode!=="poster"){ await renderPvBar(); renderFgBar(j.fg); }
+    if(backgrounds.length && !isMaterialMode(j.scene_mode)){ await renderPvBar(); renderFgBar(j.fg); }
     refreshGo();
-    loadAssets();
+    loadAssets(j.scene_plan);
   }
   // ===== 拖动调整：商品层 + 贴片 =====
   DRAG.on = true; DRAG.off = {goods:{dx:0,dy:0}};
@@ -1133,10 +1240,6 @@ async function boot(){
     document.querySelectorAll("#scenemode button").forEach(x=>x.classList.remove("on"));
     b.classList.add("on"); state.sceneMode=b.dataset.v;
   });
-  document.querySelectorAll("#workflow button").forEach(button=>button.onclick=()=>{
-    selectWorkflow(button.dataset.mode);
-    if(state.workflow==="legacy" && state.pid && !state.cat && !state.aid) startAnalysis(state.pid);
-  });
   document.querySelectorAll("#framing button").forEach(b=>b.onclick=()=>{
     document.querySelectorAll("#framing button").forEach(x=>x.classList.remove("on"));
     b.classList.add("on"); state.framing=b.dataset.v;
@@ -1163,7 +1266,9 @@ async function boot(){
     $("#fTitle").value=""; $("#fSub").value=""; $("#fPromo").value="";
     $("#fTitle").placeholder="横幅大标题（留空用该语言默认值）";
     $("#stvars").innerHTML=""; $("#piecebar").innerHTML=""; $("#stHint").style.display="none";
-    toast("已切换到 "+$("#fLang").selectedOptions[0].textContent+"，请重新生成贴片");
+    if(state.workflow==="legacy"){
+      toast("已切换到 "+$("#fLang").selectedOptions[0].textContent+"，请重新生成贴片");
+    }
   };
   document.querySelectorAll("#viewbar [data-view]").forEach(b=>b.onclick=()=>{
     document.querySelectorAll("#viewbar [data-view]").forEach(x=>x.classList.remove("on"));
@@ -1174,6 +1279,7 @@ async function boot(){
 }
 
 async function loadPoints(){
+  if(state.workflow===OPENAI_SCENE) return;
   try{ const r=await fetch("/api/points"); if(r.ok){ const d=await r.json(); $("#pts").textContent=fmt(d.remainPoint); } }catch(e){}
 }
 
@@ -1190,6 +1296,7 @@ drop.addEventListener("drop",ev=>{ const fs=ev.dataTransfer.files; if(fs && fs.l
 
 function renderProductImages(){
   const images=state.productImages;
+  const limit=productImageLimit();
   const thumbs=images.map((url,index)=>{
     const image=document.createElement("img");
     image.src=url;
@@ -1198,11 +1305,12 @@ function renderProductImages(){
   });
   $("#productImages").replaceChildren(...thumbs);
   drop.classList.toggle("has-images", !!images.length);
-  drop.disabled=state.productUploading || images.length>=PRODUCT_IMAGE_LIMIT;
-  $("#dropLabel").textContent=images.length>=PRODUCT_IMAGE_LIMIT ? "已达到上传上限"
-    : images.length ? "继续添加商品图" : "选择或拖入商品图，可多选";
+  file.multiple=limit>1;
+  drop.disabled=state.productUploading || images.length>=limit;
+  $("#dropLabel").textContent=images.length>=limit ? "已达到上传上限"
+    : images.length ? "继续添加商品图" : limit===1 ? "选择或拖入一张商品图" : "选择或拖入商品图，可多选";
   $("#upHint").textContent=state.productUploading ? "正在上传…" : images.length
-    ? `已上传 ${images.length} / ${PRODUCT_IMAGE_LIMIT} 张` : `最多 ${PRODUCT_IMAGE_LIMIT} 张`;
+    ? (limit===1 ? `已上传 ${images.length} 张` : `已上传 ${images.length} / ${limit} 张`) : `最多 ${limit} 张`;
   $("#resetProduct").hidden=!images.length;
   $("#resetProduct").disabled=state.productUploading;
 }
@@ -1230,6 +1338,70 @@ function showSceneReference(reference){
   $("#sceneRefClear").hidden = !reference;
   $("#sceneRefHint").textContent = reference ? "已添加布景参考" : "上传一张直播间截图，参考布景和灯光";
 }
+
+function showBackground(background){
+  state.background=background;
+  const thumb=$("#backgroundThumb");
+  thumb.hidden=!background;
+  if(background) thumb.src=background.url;
+  else thumb.removeAttribute("src");
+  $("#backgroundSelect").value=background?.id || "";
+  $("#backgroundHint").textContent=background ? "已保存到本机，可在后续任务中复用" : "上传的图片将保存在本机";
+  refreshGo();
+}
+
+function renderBackgrounds(selected){
+  const select=$("#backgroundSelect");
+  select.replaceChildren(new Option("选择已保存的背景", ""));
+  for(const item of state.backgrounds) select.add(new Option(item.name, item.id));
+  showBackground(selected);
+}
+
+async function loadBackgrounds(){
+  try{
+    const response=await fetch("/api/backgrounds");
+    if(!response.ok) throw new Error();
+    const backgrounds=await response.json();
+    const entries=new Map([...state.backgrounds, ...backgrounds].map(item=>[item.id, item]));
+    state.backgrounds=[...entries.values()];
+    renderBackgrounds(state.background || state.backgrounds[0] || null);
+  }catch(e){
+    if(!state.background) $("#backgroundHint").textContent="暂时无法读取已保存的背景，仍可上传";
+  }
+}
+
+$("#backgroundSelect").onchange=event=>{
+  showBackground(state.backgrounds.find(item=>item.id===event.target.value) || null);
+};
+const backgroundFile=$("#backgroundFile");
+$("#backgroundPick").onclick=()=>backgroundFile.click();
+backgroundFile.onchange=async()=>{
+  const selected=backgroundFile.files[0];
+  if(!selected) return;
+  backgroundFile.value="";
+  state.backgroundUploading=true;
+  $("#backgroundPick").disabled=true;
+  $("#backgroundSelect").disabled=true;
+  $("#backgroundHint").textContent="正在保存背景…";
+  refreshGo();
+  const body=new FormData();
+  body.append("file", selected);
+  try{
+    const response=await fetch("/api/backgrounds", {method:"POST", body});
+    const item=await response.json();
+    if(!response.ok) throw new Error(item.error || "背景上传失败");
+    state.backgrounds=[item, ...state.backgrounds.filter(saved=>saved.id!==item.id)];
+    renderBackgrounds(item);
+  }catch(e){
+    showBackground(state.background);
+    toast(e.message);
+  }finally{
+    state.backgroundUploading=false;
+    $("#backgroundPick").disabled=false;
+    $("#backgroundSelect").disabled=false;
+    refreshGo();
+  }
+};
 
 const sceneFile = $("#sceneRefFile");
 $("#sceneRefPick").onclick = () => sceneFile.click();
@@ -1260,14 +1432,17 @@ sceneFile.onchange = async () => {
 async function upload(files){
   if(state.productUploading) return;
   const selected=Array.from(files);
-  const remaining=PRODUCT_IMAGE_LIMIT-state.productImages.length;
+  const openai=state.workflow===OPENAI_SCENE;
+  const remaining=productImageLimit()-state.productImages.length;
   if(selected.length>remaining){
-    toast(remaining ? `这组还可以添加 ${remaining} 张商品图` : "每组最多上传 5 张商品图");
+    toast(openai ? "请只上传一张商品图，已有商品图可先清空"
+      : remaining ? `这组还可以添加 ${remaining} 张商品图` : "每组最多上传 5 张商品图");
     return;
   }
   const fd=new FormData();
   selected.forEach(image=>fd.append("files", image));
-  if(state.pid) fd.append("previous_id", state.pid);
+  if(openai) fd.append("scene_mode", OPENAI_SCENE);
+  else if(state.pid) fd.append("previous_id", state.pid);
   state.productUploading=true;
   renderProductImages();
   refreshGo();
@@ -1292,9 +1467,10 @@ async function upload(files){
   $("#pcardWrap").style.display="none";
   document.querySelectorAll("[data-cat]").forEach(x=>x.classList.remove("on"));
   state.analysis=null;
-  if(state.workflow==="poster"){
+  if(isMaterialMode(state.workflow)){
     $("#ana").classList.remove("on");
-    $("#stageSub").textContent="商品图已上传，可以生成直播素材";
+    $("#stageSub").textContent=state.workflow===OPENAI_SCENE ? "商品图已上传"
+      : state.workflow==="layered" && !state.background ? "商品图已上传，请选择背景" : "商品图已上传，可以生成直播素材";
     refreshGo();
     return;
   }
@@ -1362,20 +1538,35 @@ function applyAnalysis(a){
   refreshGo();
 }
 function refreshGo(){
-  const poster=state.workflow==="poster";
-  const ok=!!state.pid && (poster || !!state.cat);
-  $("#go").disabled=state.productUploading || state.generating || !ok;
-  $("#goK").textContent = state.productUploading ? "上传中…" : state.generating ? "生成中…" : ok
-    ? (poster ? "竖屏 · 3 张素材" : `${state.count} 张 · ${[...state.styles].length} 种氛围`)
-    : (state.pid ? "选一个品类" : "先上传商品图");
+  const openai=state.workflow===OPENAI_SCENE;
+  const layered=state.workflow==="layered";
+  const materials=isMaterialMode(state.workflow);
+  const uploading=state.productUploading || (layered && state.backgroundUploading);
+  if(openai){
+    const count=state.productImages.length;
+    const ready=state.openaiSceneReady===true;
+    $("#openaiSceneHint").textContent=count>1 ? "此模式使用一张商品图，请清空后重新上传。"
+      : state.openaiSceneReady===null ? "正在检查服务端配置…" : ready ? "" : "请先在服务端配置 OPENAI_API_KEY。";
+    $("#go").disabled=uploading || state.generating || !ready || !state.pid || count!==1;
+    $("#goK").textContent=uploading ? "上传中…" : state.generating ? "生成中…" : !ready ? "等待服务端配置"
+      : count===1 ? "竖屏 · 3 张素材" : "请上传一张商品图";
+    return;
+  }
+  const ok=!!state.pid && (layered ? !!state.background : materials || !!state.cat);
+  const posterHint=$("#fExtraCopy").value.trim() ? "竖屏 · 含文案贴片" : "竖屏 · 3 张素材";
+  $("#go").disabled=uploading || state.generating || !ok;
+  $("#goK").textContent = uploading ? "上传中…" : state.generating ? "生成中…" : ok
+    ? (layered ? "背景 · 前景 · 横幅 · 整图" : materials ? posterHint : `${state.count} 张 · ${[...state.styles].length} 种氛围`)
+    : (state.pid ? layered ? "选择背景" : "选一个品类" : "先上传商品图");
 }
+$("#fExtraCopy").addEventListener("input", refreshGo);
 
 function showCancel(on){ const b=$("#cancelBtn"); if(b) b.style.display = on? "inline-block":"none"; }
 $("#cancelBtn").onclick=async()=>{
   const b=$("#cancelBtn"); b.disabled=true; b.textContent="取消中…";
   try{ if(state.job) await fetch("/api/cancel/"+state.job,{method:"POST"}); }catch(e){}
   state.cancelled=true; state.awaitStick=false;
-  if(state.jobMode==="poster"){
+  if(isMaterialMode(state.jobMode)){
     b.textContent="正在停止…"; b.disabled=false;
     return;
   }
@@ -1393,40 +1584,57 @@ $("#homeBtn").onclick=()=>{
   location.reload();
 };
 $("#go").onclick=async()=>{
+  const openai=state.workflow===OPENAI_SCENE;
+  const layered=state.workflow==="layered";
   const poster=state.workflow==="poster";
-  if(!poster && state.sceneUploading){ toast("参考场景图正在上传"); return; }
+  const materials=isMaterialMode(state.workflow);
+  const resultMode=materials ? state.workflow : state.sceneMode;
+  if(openai && (!state.openaiSceneReady || !state.pid || state.productImages.length!==1)) return;
+  if(layered && (!state.background || state.backgroundUploading)){ toast("请先上传或选择背景图"); return; }
+  if(!materials && state.sceneUploading){ toast("参考场景图正在上传"); return; }
+  const lang=$("#fLang").value;
+  const price=$("#fPriceMain").value.trim();
+  if((layered || poster) && price && !/^[0-9]+(?:[.,][0-9]+)?$/.test(price)){
+    toast("请输入有效的价格，例如 546 或 29.90");
+    $("#fPriceMain").focus();
+    return;
+  }
   state.generating=true;
   $("#go").disabled=true; $("#goK").textContent="提交中…";
   $("#empty").style.display="none";
   const styles=[...state.styles];
   try{
     const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},
-       body:JSON.stringify(poster ? {id:state.pid,scene_mode:"poster"} : {
+       body:JSON.stringify(openai ? {id:state.pid,scene_mode:OPENAI_SCENE,display_layout:$("#openaiDisplayLayout").value}
+       : layered ? {id:state.pid,scene_mode:"layered",background_id:state.background.id,
+         lang,price,stick:$("#layeredStickers").checked}
+       : poster ? {id:state.pid,scene_mode:"poster",lang,price,extra_copy:$("#fExtraCopy").value} : {
         id:state.pid,styles,host_side:state.host,count:state.count,aspect:state.aspect,framing:state.framing,scene_mode:state.sceneMode,fg:PV.fg,
-        stick:!!($("#fStick")&&$("#fStick").checked), lang:$("#fLang").value, price:($("#fPriceMain").value||""), stick_n:3,
+        stick:!!($("#fStick")&&$("#fStick").checked), lang, price, stick_n:3,
         arrange:($("#fArrange")?$("#fArrange").value:"single"), scene_reference_id:state.sceneReference?.id})});
     const d=await r.json();
     if(!r.ok) throw new Error(d.error || "提交失败");
     state.job=d.job_id;
   }catch(e){ state.generating=false; toast(e.message); refreshGo(); return; }
-  showResultMode(poster ? "poster" : state.sceneMode);
-  if(poster){
+  showResultMode(resultMode);
+  if(materials){
     setBusy(false);
     $("#grid").classList.remove("wide");
   }
   state.cancelled=false; showCancel(true);
   $("#cancelBtn").textContent="✕ 取消生成"; $("#cancelBtn").disabled=false;
-  state.pendingAssets = !poster && !!($("#fStick") && $("#fStick").checked);
+  state.pendingAssets = !materials && !!($("#fStick") && $("#fStick").checked);
+  state.assetStage=null;
   const ab=$("#assets"); if(ab){ ab.style.display="none"; ab.innerHTML=""; }
-  renderSkeletons(poster ? 1 : state.count);
+  renderSkeletons(materials ? 1 : state.count);
   $("#status").style.display="flex";
   poll();
 };
 
 function renderSkeletons(n){
-  const cls = state.jobMode!=="poster" && state.aspect==="landscape" ? "card loading land" : "card loading";
+  const cls = !isMaterialMode(state.jobMode) && state.aspect==="landscape" ? "card loading land" : "card loading";
   $("#grid").innerHTML=Array.from({length:n},(_,i)=>`<div class="${cls}" id="sk${i}"><span class="pct">排队中</span></div>`).join("");
-  $("#stageSub").textContent=state.jobMode==="poster" ? "正在生成直播素材…" : "布景中…";
+  $("#stageSub").textContent=isMaterialMode(state.jobMode) ? "正在生成直播素材…" : "布景中…";
 }
 
 async function poll(){
@@ -1444,48 +1652,56 @@ async function poll(){
     return;
   }
   if(state.job!==id) return;
-  const poster=j.scene_mode==="poster";
+  const materials=isMaterialMode(j.scene_mode);
+  const openai=j.scene_mode===OPENAI_SCENE;
   const pct=j.progress||0;
   const running=j.status==="queued" || j.status==="running";
   if(!running) showCancel(false);
   $("#stBar").style.width=pct+"%"; $("#stPct").textContent=pct+"%";
-  if(poster && running){
+  if(materials && running){
     setStage(j.stage_key || "bg","act");
-    $("#stText").textContent=state.cancelled ? "正在停止，已生成的素材会保留" : (j.stage || "排队中…");
-  }else if(!poster && j.status!=="done"){ setStage(pct<40?"bg":(pct<75?"fg":"comp"),"act");
+    $("#stText").textContent=state.cancelled
+      ? (openai ? "正在停止…" : "正在停止，已生成的素材会保留") : (j.stage || "排队中…");
+    if(j.scene_mode==="layered" && state.assetStage!==j.stage){
+      state.assetStage=j.stage;
+      loadAssets();
+    }
+  }else if(!materials && j.status!=="done"){ setStage(pct<40?"bg":(pct<75?"fg":"comp"),"act");
     if(j.scene_reference_status==="reading") setBusy(true,"正在读取参考场景","提取空间、材质和灯光");
     else setBusy(true,"正在生成布景","背景与前景并行生成，约 2–4 分钟"); }
   const outputCount = (j.results||[]).filter(res=>res.url).length;
   const summary = j.status==="done" ? `完成 · 用时 ${j.seconds}s · 生成 ${outputCount} 张图` : `生成中 · 已生成 ${outputCount}/${j.count}`;
-  if(!poster) $("#stText").textContent = summary + (j.scene_reference_status==="fallback" ? " · 参考场景读取失败，已改用自动布景" : "");
+  if(!materials) $("#stText").textContent = summary + (j.scene_reference_status==="fallback" ? " · 参考场景读取失败，已改用自动布景" : "");
   (j.results||[]).forEach(res=>{
     const el=$(`#sk${res.index}`); if(!el||el.dataset.done) return;
     el.dataset.done="1";
     if(res.error){ el.className="card fail"; el.textContent="这张失败了\n"+res.error; }
     else{
-      el.className="card"+(!poster && state.aspect==="landscape"?" land":""); el.onclick=()=>lightbox(res);
+      const landscape=materials ? res.width>res.height : state.aspect==="landscape";
+      el.className="card"+(landscape?" land":""); el.onclick=()=>lightbox(res);
       el.dataset.idx=res.index; el.dataset.orig=res.url;
       el.innerHTML=`<img src="${res.url}"><div class="tag">${res.style_label}</div>
         <div class="time">${res.seconds}s</div><button class="cdl" title="下载这张图">↓</button>`;
     }
   });
-  if(poster){
+  if(materials){
     if(running){ state.timer=setTimeout(poll,2500); return; }
     setBusy(false);
     state.generating=false;
     if(j.status==="done"){
       setStage("comp","done");
-      $("#stText").textContent=`完成 · 用时 ${j.seconds}s`;
-      $("#stageSub").textContent=[j.title,j.slogan].filter(Boolean).join(" · ");
+      $("#stText").textContent=`完成 · 用时 ${j.seconds}s${j.note ? " · "+j.note : ""}`;
+      $("#stageSub").textContent=openai ? "数字人图层放在背景和透明前景之间"
+        : j.title || "可在素材区下载已生成的图片";
     }else{
       $("#grid").innerHTML="";
       $("#stText").textContent=j.status==="cancelled" ? "已取消" : (j.error || "生成失败");
-      $("#stageSub").textContent="已生成的图片可在素材区下载";
+      $("#stageSub").textContent=openai ? "本次没有生成布景图" : "已生成的图片可在素材区下载";
     }
     $("#again").style.display="inline-block";
     refreshGo();
-    loadPoints();
-    loadAssets();
+    if(!openai) loadPoints();
+    loadAssets(j.scene_plan);
     return;
   }
   if(!running) state.generating=false;
@@ -1582,7 +1798,7 @@ async function renderPvBar(){
 }
 
 async function applyPreview(){
-  if(state.jobMode==="poster") return;
+  if(isMaterialMode(state.jobMode)) return;
   const cards=[...document.querySelectorAll(".card")].filter(c=>c.dataset.idx!==undefined);
   for (const el of cards){
     const img = el.querySelector("img");
@@ -1647,8 +1863,8 @@ function lightbox(res){
   $("#lbTitle").textContent=res.style_label;
   $("#lbPromptBox").textContent=res.prompt||""; $("#lbPromptBox").style.display="none";
   $("#ovl").classList.remove("on");
-  if(state.jobMode==="poster"){
-    $(".phone").classList.remove("land");
+  if(isMaterialMode(state.jobMode)){
+    $(".phone").classList.toggle("land", res.width>res.height);
     $("#lbSub").textContent=res.width && res.height ? `${res.width}×${res.height}` : "完整整图";
     $("#lbDl").textContent="下载整图 PNG";
     $("#lbDl").onclick=()=>{
@@ -1683,6 +1899,12 @@ $("#lbClose").onclick=()=>$("#lb").classList.remove("on");
 $("#lb").onclick=(e)=>{ if(e.target.id==="lb") $("#lb").classList.remove("on"); };
 document.addEventListener("keydown",e=>{ if(e.key==="Escape") $("#lb").classList.remove("on"); });
 
+document.querySelectorAll("#workflow button").forEach(button=>button.onclick=()=>{
+  state.workflowSelected=true;
+  selectWorkflow(button.dataset.mode);
+  if(state.workflow==="legacy" && state.pid && !state.cat && !state.aid) startAnalysis(state.pid);
+});
+loadBackgrounds();
 boot();
 </script>
 </body>

@@ -28,6 +28,8 @@ import stickers
 import i18n
 import compliance
 import live_materials
+import layered_materials
+import openai_scene
 import rh_h3
 import ocr
 import vision
@@ -47,6 +49,16 @@ LOCK = threading.Lock()
 
 SIZES = {"portrait": (1440, 2560), "landscape": (2560, 1440)}  # ~3.7MP
 MAX_PRODUCT_IMAGES = 5
+OPENAI_SCENE_MODE = "openai_scene"
+MATERIAL_ASSETS = {
+    "poster": live_materials.ASSETS,
+    layered_materials.MODE: layered_materials.ASSETS,
+    OPENAI_SCENE_MODE: openai_scene.ASSETS,
+}
+
+
+def _openai_scene_ready():
+    return bool(os.environ.get("OPENAI_API_KEY", "").strip())
 
 
 def points():
@@ -64,11 +76,13 @@ def points():
 # ------------------------------------------------------------------ 商品
 @app.post("/api/upload")
 def upload(files: list[UploadFile] = File(default=[]), file: UploadFile = File(default=None),
-           previous_id: str | None = Form(default=None)):
+           previous_id: str | None = Form(default=None), scene_mode: str | None = Form(default=None)):
     """上传商品图。追加时生成新的图片组，历史任务仍可读取原组。"""
     incoming = files or ([file] if file is not None else [])
     if not incoming:
         return JSONResponse({"error": "请选择商品图"}, status_code=400)
+    if scene_mode == OPENAI_SCENE_MODE and (previous_id or len(incoming) != 1):
+        return JSONResponse({"error": "OpenAI 自动布景只需上传一张商品图"}, status_code=400)
     previous = None
     previous_paths = []
     if previous_id:
@@ -108,6 +122,11 @@ def upload(files: list[UploadFile] = File(default=[]), file: UploadFile = File(d
     path = paths[0]
     PRODUCTS[pid] = {"path": path, "paths": paths, "w": width, "h": height,
                      "created": time.time()}
+    urls = [f"/uploads/{name}" for name in names]
+    response = {"id": pid, "url": urls[0], "urls": urls, "w": width, "h": height,
+                "count": len(urls), "check": None}
+    if scene_mode == OPENAI_SCENE_MODE:
+        return response
     try:
         _rgb = tuple(int(prodgen.dominant_color(path).lstrip("#")[i:i+2], 16) for i in (0, 2, 4))
         _hsv = prodgen._rgb2hsv(__import__("numpy").array([[_rgb]], dtype="uint8"))
@@ -127,9 +146,8 @@ def upload(files: list[UploadFile] = File(default=[]), file: UploadFile = File(d
     if chk is None:
         chk = vision.check_reference(path)
     PRODUCTS[pid]["ref_check"] = chk
-    urls = [f"/uploads/{name}" for name in names]
-    return {"id": pid, "url": urls[0], "urls": urls, "w": width, "h": height,
-            "count": len(urls), "check": chk}
+    response["check"] = chk
+    return response
 
 
 def _scene_reference_path(ref_id):
@@ -152,6 +170,19 @@ def upload_scene_reference(file: UploadFile = File(...)):
     os.makedirs(SCENE_REFS, exist_ok=True)
     image.save(os.path.join(SCENE_REFS, f"{ref_id}.jpg"), quality=90)
     return {"id": ref_id, "url": f"/uploads/scene_refs/{ref_id}.jpg"}
+
+
+@app.get("/api/backgrounds")
+def get_backgrounds():
+    return layered_materials.list_backgrounds()
+
+
+@app.post("/api/backgrounds", status_code=201)
+def upload_background(file: UploadFile = File(...)):
+    try:
+        return layered_materials.save_background(file.file, file.filename)
+    except ValueError as error:
+        return JSONResponse({"error": str(error)}, status_code=400)
 
 
 def _build_analysis(path, category=None, timeout=35, paths=None):
@@ -507,6 +538,7 @@ async def meta():
         "categories": [{"id": k, "label": v["label"]} for k, v in analyze.CATEGORIES.items()],
         "styles": [{"id": k, "label": v[0]} for k, v in analyze.STYLE_PRESETS.items()],
         "model": "MiniMax H3-Image (int8) · 6 steps",
+        "openai_scene_ready": _openai_scene_ready(),
     }
 
 
@@ -607,6 +639,65 @@ def _result_status(job):
     return job
 
 
+def _run_openai_scene(job_id, pid):
+    job = JOBS[job_id]
+    source = PRODUCTS[pid]["path"]
+    folder = Path(OUT) / job_id
+    started = time.time()
+    width, height = SIZES["portrait"]
+    display_layout = job.get("display_layout", openai_scene.DEFAULT_DISPLAY_LAYOUT)
+    job.update(status="running", started=started, progress=5, stage_key="bg",
+               stage="GPT 正在分析商品和设计布景")
+    steps = {
+        "bg": ("生成直播背景", 25),
+        "fg": ("生成透明商品前景", 55),
+        "comp": ("对齐图层与合成预览", 90),
+    }
+
+    class Cancelled(Exception):
+        pass
+
+    def check_cancelled():
+        if job.get("cancel"):
+            raise Cancelled
+
+    def progress(step):
+        check_cancelled()
+        stage, percent = steps[step]
+        job.update(stage_key=step, stage=stage, progress=percent)
+
+    try:
+        check_cancelled()
+        plan = openai_scene.analyze(source, display_layout=display_layout)
+        check_cancelled()
+        job.update(product_name=plan["name"], scene_plan=plan)
+        with TemporaryDirectory(prefix=".openai-scene-", dir=OUT) as temp:
+            staging = Path(temp) / "assets"
+            paths = openai_scene.generate_layers(source, plan, staging, (width, height), progress=progress)
+            with LOCK:
+                check_cancelled()
+                staging.replace(folder)
+                job.update(status="done", stage="完成", progress=100, images=1, results=[{
+                    "index": 0, "url": f"/out/jobs/{job_id}/{paths['preview'].name}",
+                    "style": OPENAI_SCENE_MODE,
+                    "style_label": openai_scene.DISPLAY_LAYOUTS[display_layout][0],
+                    "width": width, "height": height, "seconds": round(time.time() - started, 1),
+                }])
+    except Cancelled:
+        job.update(status="cancelled", stage="已取消")
+    except openai_scene.OpenAISceneError as error:
+        job.update(status="error", error=f"{job['stage']}失败：{error}")
+    except Exception as error:
+        print("OpenAI scene job failed:", job_id, type(error).__name__, flush=True)
+        job.update(status="error", error=f"{job['stage']}失败，请检查服务端日志")
+    finally:
+        if job.get("cancel") and job["status"] != "done":
+            job.update(status="cancelled", stage="已取消")
+        finished = time.time()
+        job.update(finished=finished, seconds=round(finished - started, 1))
+        _save_job(job)
+
+
 def _run_live_materials(job_id, pid):
     job = JOBS[job_id]
     product = PRODUCTS[pid]
@@ -620,18 +711,19 @@ def _run_live_materials(job_id, pid):
     try:
         if job.get("cancel"):
             return
-        plan = live_materials.design_poster(images)
+        plan = live_materials.design_poster(images, lang=job["lang"], price=job["price"])
         if job.get("cancel"):
             return
-        job.update(product_name=plan["product_name"], title=plan["title"], slogan=plan["slogan"],
+        job.update(product_name=plan["product_name"], title=plan["title"],
                    poster_prompt=plan["poster_prompt"], stage="生成海报背景", progress=15)
         live_materials.generate_background(plan, background)
         _save_job(job)
         if job.get("cancel"):
             return
 
-        job.update(stage="生成商品前景", stage_key="fg", progress=45)
-        live_materials.generate_foreground(plan, images, foreground)
+        foreground_prompt = live_materials.design_foreground(plan)
+        job.update(stage="生成商品前景", stage_key="fg", progress=45, foreground_prompt=foreground_prompt)
+        live_materials.generate_foreground(foreground_prompt, images, foreground)
         _save_job(job)
         if job.get("cancel"):
             return
@@ -640,10 +732,29 @@ def _run_live_materials(job_id, pid):
         prompt = live_materials.design_composite(plan, background, foreground)
         if job.get("cancel"):
             return
-        job.update(stage="生成完整整图", progress=85)
+        job.update(stage="融合海报背景与前景", progress=85)
         width, height = live_materials.generate_composite(prompt, background, foreground, composite)
         if job.get("cancel"):
             return
+
+        copy_lines = [line for line in job.get("extra_copy", "").splitlines() if line.strip()]
+        if copy_lines:
+            sticker = folder / live_materials.ASSETS["stickers"][0]
+            job.update(stage="分析实际背景并设计贴片", stage_key="stick", progress=90)
+            try:
+                if stickers_q21 is None:
+                    raise RuntimeError("贴片生成器不可用")
+                sticker_plan = live_materials.design_custom_sticker(background, composite, copy_lines)
+                if job.get("cancel"):
+                    return
+                job.update(stage="生成透明文案贴片", progress=94, sticker_plan=sticker_plan)
+                _save_job(job)
+                stickers_q21.generate_cutout(sticker_plan["prompt"], sticker, use_qwen=USE_Q21_STICKER)
+                if job.get("cancel"):
+                    return
+                live_materials.apply_custom_sticker(composite, sticker, sticker_plan)
+            except Exception as error:
+                job["note"] = f"自定义贴片未能加入整图：{_background_error(error)}"
         job.update(status="done", stage="完成", progress=100, images=1, results=[{
             "index": 0, "url": f"/out/jobs/{job_id}/{composite.name}",
             "style": "poster", "style_label": "完整整图", "prompt": prompt,
@@ -659,7 +770,121 @@ def _run_live_materials(job_id, pid):
         _save_job(job)
 
 
+def _generate_layered_stickers(job, product, images, folder):
+    try:
+        analysis = product.get("analysis") or _build_analysis(product["path"], paths=images)
+        if job.get("cancel"):
+            return
+        response = _start_stickers(job["product"], {
+            "lang": job["lang"], "price": job["price"], "n": 3, "analysis": analysis,
+        }, out_dir=str(folder / "stickers"))
+        if not isinstance(response, dict):
+            raise RuntimeError("贴片文案未通过合规检查")
+        task = STICKER_TASKS[response["task_id"]]
+        while task["status"] == "running":
+            if job.get("cancel"):
+                return
+            time.sleep(1)
+
+        variants = task["variants"]
+        if task["status"] == "error" or len(variants) < task["total"]:
+            job["note"] = "部分贴片未生成，已保留可用素材" if variants else "贴片未生成"
+    except Exception as error:
+        job["note"] = f"贴片生成失败：{_background_error(error)}"
+
+
+def _run_layered_materials(job_id, pid):
+    job = JOBS[job_id]
+    product = PRODUCTS[pid]
+    images = product.get("paths") or [product["path"]]
+    folder = Path(OUT) / job_id
+    background = folder / "background.png"
+    foreground = folder / "foreground.png"
+    banner = folder / "banner.png"
+    reference = folder / "reference_composite.png"
+    final = folder / "composite.png"
+    started = time.time()
+    job.update(status="running", started=started, progress=5, stage="读取本地背景", stage_key="bg")
+    try:
+        if job.get("cancel"):
+            return
+        source = layered_materials.background_path(job["background_id"])
+        if source is None:
+            raise RuntimeError("背景图已失效，请重新上传")
+        with Image.open(source) as image:
+            size = image.size
+        temporary = background.with_suffix(".part")
+        shutil.copyfile(source, temporary)
+        temporary.replace(background)
+        _save_job(job)
+
+        if job.get("cancel"):
+            return
+        job.update(stage="分析背景风格并润色前景提示词", stage_key="fg", progress=20)
+        fg_plan = layered_materials.design_foreground(background, images)
+        if job.get("cancel"):
+            return
+        job.update(product_name=fg_plan["product_name"], foreground_prompt=fg_plan["prompt"],
+                   stage="用 MiniMax H3 生成商品前景", progress=35)
+        with TemporaryDirectory(dir=folder) as temporary:
+            cutout = Path(temporary) / "cutout.png"
+            live_materials.generate_foreground(fg_plan["prompt"], images, cutout)
+            if job.get("cancel"):
+                return
+            placed = Path(temporary) / foreground.name
+            layered_materials.place_foreground(cutout, size).save(placed)
+            placed.replace(foreground)
+        _save_job(job)
+
+        job.update(stage="生成顶部商品横幅", stage_key="stick", progress=55)
+        banner_plan = layered_materials.design_banner(background, images, job["lang"], job["price"])
+        if job.get("cancel"):
+            return
+        with TemporaryDirectory(dir=folder) as temporary:
+            rendered = Path(temporary) / banner.name
+            layered_materials.render_banner(banner_plan, job["lang"], size, rendered)
+            rendered.replace(banner)
+        job["title"] = banner_plan["title"]
+        _save_job(job)
+        if job.get("stick"):
+            job.update(stage="生成贴片", progress=65)
+            _generate_layered_stickers(job, product, images, folder)
+        if job.get("cancel"):
+            return
+
+        job.update(stage="润色背景与前景的融合提示词", stage_key="comp", progress=76)
+        prompt = layered_materials.design_composite(background, foreground)
+        if job.get("cancel"):
+            return
+        job.update(stage="用全能参考工作流融合背景与前景", progress=85)
+        live_materials.generate_composite(prompt, background, foreground, reference)
+        _save_job(job)
+        if job.get("cancel"):
+            return
+        job.update(stage="将前景和横幅合成到整图", progress=95)
+        width, height = layered_materials.assemble(background, foreground, reference, banner, final)
+        job.update(status="done", stage="完成", progress=100, images=1, results=[{
+            "index": 0, "url": f"/out/jobs/{job_id}/{final.name}",
+            "style": layered_materials.MODE, "style_label": "完整整图", "prompt": prompt,
+            "width": width, "height": height, "seconds": round(time.time() - started, 1),
+        }])
+    except Exception as error:
+        job.update(status="error", error=f"{job['stage']}失败：{_background_error(error)}")
+    finally:
+        if job.get("cancel") and job["status"] != "done":
+            job.update(status="cancelled", stage="已取消")
+        finished = time.time()
+        job.update(finished=finished, seconds=round(finished - started, 1))
+        _save_job(job)
+
+
 def _run(job_id, pid, styles, host_side, count, aspect="portrait", scene_mode="booth", arrange_mode="single"):
+    if scene_mode == OPENAI_SCENE_MODE:
+        _run_openai_scene(job_id, pid)
+        return
+    if scene_mode == layered_materials.MODE:
+        _run_layered_materials(job_id, pid)
+        return
     if scene_mode == "poster":
         _run_live_materials(job_id, pid)
         return
@@ -981,8 +1206,9 @@ def _run(job_id, pid, styles, host_side, count, aspect="portrait", scene_mode="b
 
 @app.post("/api/generate")
 async def generate(payload: dict):
-    pid = payload["id"]
-    if pid not in PRODUCTS and not _restore_product(pid):
+    pid = payload.get("id")
+    product = _restore_product(pid)
+    if not product:
         return JSONResponse({"error": "商品图已失效，请重新上传"}, status_code=404)
     styles = payload.get("styles") or ["premium"]
     host_side = payload.get("host_side", "center")
@@ -991,19 +1217,50 @@ async def generate(payload: dict):
     scene_mode = payload.get("scene_mode", "booth")
     fg = payload.get("fg", "both")
     poster = scene_mode == "poster"
-    count = 1 if poster else int(payload.get("count", 3))
+    layered = scene_mode == layered_materials.MODE
+    use_openai = scene_mode == OPENAI_SCENE_MODE
+    materials = poster or layered or use_openai
+    count = 1 if materials else int(payload.get("count", 3))
+    lang = payload.get("lang") or "zh"
+    price = str(payload["price"]) if payload.get("price") is not None else ""
+    extra_copy = ""
+    if use_openai:
+        display_layout = payload.get("display_layout", openai_scene.DEFAULT_DISPLAY_LAYOUT)
+        if not isinstance(display_layout, str) or display_layout not in openai_scene.DISPLAY_LAYOUTS:
+            return JSONResponse({"error": "请选择阶梯错层或扇形陈列"}, status_code=400)
+        if not _openai_scene_ready():
+            return JSONResponse({"error": "请先在服务端设置 OPENAI_API_KEY"}, status_code=503)
+        if len(product.get("paths") or [product["path"]]) != 1:
+            return JSONResponse({"error": "OpenAI 自动布景只需上传一张商品图"}, status_code=400)
+        aspect = "portrait"
+    if poster or layered:
+        price = price.strip()
+        if not isinstance(lang, str) or lang not in i18n.LANGS:
+            return JSONResponse({"error": "请选择支持的文案语言"}, status_code=400)
+        if price and not re.fullmatch(r"[0-9]+(?:[.,][0-9]+)?", price):
+            return JSONResponse({"error": "价格请输入数字，例如 546 或 29.90"}, status_code=400)
     if poster:
         aspect = "portrait"
-    want_stickers = bool(payload.get("stick")) and not poster
+        extra_copy = payload.get("extra_copy", "")
+        if not isinstance(extra_copy, str):
+            return JSONResponse({"error": "自定义海报文字应为文本"}, status_code=400)
+    background_id = payload.get("background_id")
+    if layered:
+        background = layered_materials.background_path(background_id)
+        if background is None:
+            return JSONResponse({"error": "请先上传或选择一张已保存的背景图"}, status_code=400)
+        with Image.open(background) as image:
+            aspect = "landscape" if image.width > image.height else "portrait"
+    want_stickers = not (poster or use_openai) and bool(payload.get("stick", layered))
     arrange_mode = payload.get("arrange") or "single"
-    scene_reference_id = None if poster else payload.get("scene_reference_id")
+    scene_reference_id = None if materials else payload.get("scene_reference_id")
     if scene_reference_id is not None and not _scene_reference_path(scene_reference_id):
         return JSONResponse({"error": "参考场景图已失效，请重新上传或移除"}, status_code=400)
     job_id = time.strftime("%m%d_%H%M%S") + "_" + uuid.uuid4().hex[:4]
-    if want_stickers:
+    if want_stickers and not layered:
         try:
             import threading as _th
-            _sp = {"lang": payload.get("lang") or "zh", "price": payload.get("price") or "",
+            _sp = {"lang": lang, "price": price,
                    "n": int(payload.get("stick_n") or 3)}
             _th.Thread(target=lambda: make_stickers(pid, _sp), daemon=True).start()
         except Exception as _e:
@@ -1013,14 +1270,20 @@ async def generate(payload: dict):
                     "product": pid, "styles": styles, "host_side": host_side, "aspect": aspect,
                     "framing": framing, "fg_mode": fg, "scene_mode": scene_mode,
                     "count": count, "created": time.time(),
-                    "price": str(payload.get("price") or ""),
-                    "lang": payload.get("lang") or "zh",
+                    "price": price,
+                    "lang": lang,
                     "stick": want_stickers,
-                    "inputs": {"price": str(payload.get("price") or ""),
-                               "lang": payload.get("lang") or "zh",
+                    "inputs": {"price": price,
+                               "lang": lang,
                                "stick": want_stickers}}
     if scene_reference_id:
         JOBS[job_id]["scene_reference_id"] = scene_reference_id
+    if poster:
+        JOBS[job_id]["extra_copy"] = extra_copy
+    if layered:
+        JOBS[job_id]["background_id"] = background_id
+    if use_openai:
+        JOBS[job_id]["display_layout"] = display_layout
     threading.Thread(target=_run, args=(job_id, pid, styles, host_side, count, aspect, scene_mode, arrange_mode),
                      daemon=True).start()
     return {"job_id": job_id}
@@ -1057,11 +1320,14 @@ def job_input(job_id):
         scene_reference = {"id": scene_reference_id, "url": f"/uploads/scene_refs/{scene_reference_id}.jpg"}
     return {"id": job_id, "pid": pid, "image": images[0] if images else None,
             "images": images, "scene_reference": scene_reference,
+            "background": layered_materials.background_entry(j.get("background_id")),
             "category": j.get("category"),
             "analysis": j.get("analysis"),
             "name": j.get("product_name") or "",
             "price": j.get("price") or (j.get("inputs") or {}).get("price") or "",
             "lang": j.get("lang") or (j.get("inputs") or {}).get("lang") or "zh",
+            "extra_copy": j.get("extra_copy", ""),
+            "display_layout": j.get("display_layout"),
             "stick": j.get("stick") if j.get("stick") is not None else (j.get("inputs") or {}).get("stick"),
             "styles": j.get("styles") or [], "count": j.get("count"),
             "aspect": j.get("aspect"), "framing": j.get("framing"),
@@ -1079,17 +1345,14 @@ async def history():
             j = _result_status(json.load(open(f)))
             res = j.get("results") or []
             urls = [result["url"] for result in res if result.get("url")]
-            has_poster_assets = j.get("scene_mode") == "poster" and any(
-                os.path.isfile(os.path.join(OUT, name, filename))
-                for filename, _ in live_materials.ASSETS.values()
-            )
-            if not urls and j.get("status") != "error" and not has_poster_assets:
+            assets = MATERIAL_ASSETS.get(j.get("scene_mode"), {})
+            first_asset = next((filename for filename, _ in assets.values()
+                                if os.path.isfile(os.path.join(OUT, name, filename))), None)
+            if not urls and j.get("status") != "error" and not first_asset:
                 continue
             items.append({
                 "id": j["id"],
-                "thumb": urls[0] if urls else (
-                    f"/out/jobs/{name}/{live_materials.ASSETS['backgrounds'][0]}" if has_poster_assets else None
-                ),
+                "thumb": urls[0] if urls else f"/out/jobs/{name}/{first_asset}" if first_asset else None,
                 "status": j.get("status"),
                 "images": len(urls),
                 "name": j.get("product_name") or "",
@@ -1138,17 +1401,20 @@ async def list_hosts():
 @app.get("/api/download")
 def download(p: str, name: str = ""):
     """以附件形式返回文件，保证 PNG 透明通道原样下载。"""
-    _p = p.lstrip("/")
-    if _p.startswith("fg-split/"):      # 分层文件放在 fg/.q21_split 下
-        path = os.path.join("fg", ".q21_split", os.path.basename(_p))
-    else:
-        path = os.path.join(ROOT, _p)
-    real = os.path.realpath(path)
-    if not real.startswith(os.path.realpath(ROOT)) or not os.path.isfile(real):
+    root = Path(ROOT).resolve()
+    requested = p.lstrip("/")
+    if requested.startswith("fg-split/"):
+        requested = f"fg/.q21_split/{Path(requested).name}"
+    try:
+        real = (root / requested).resolve()
+    except (OSError, RuntimeError, ValueError):
         return JSONResponse({"error": "not found"}, status_code=404)
-    fn = name or os.path.basename(real)
-    mt = "image/png" if real.lower().endswith(".png") else "image/jpeg"
-    return FileResponse(real, media_type=mt, filename=fn,
+    public_dirs = ("out/jobs", "fg", "uploads", "shots", "hosts")
+    media_type = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                  ".webp": "image/webp"}.get(real.suffix.lower())
+    if not media_type or not any(real.is_relative_to(root / folder) for folder in public_dirs) or not real.is_file():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return FileResponse(real, media_type=media_type, filename=name or real.name,
                         headers={"Cache-Control": "no-store"})
 
 
@@ -1200,11 +1466,16 @@ async def job_assets(job_id: str):
         rel = os.path.relpath(p, ROOT)
         return f"/{rel}?v={int(os.path.getmtime(p))}"
 
-    if j.get("scene_mode") == "poster":
-        groups = {"scene_mode": "poster"}
-        for group, (filename, label) in live_materials.ASSETS.items():
+    mode = j.get("scene_mode")
+    if mode in MATERIAL_ASSETS:
+        groups = {"scene_mode": mode}
+        for group, (filename, label) in MATERIAL_ASSETS[mode].items():
             path = os.path.join(d, filename)
             groups[group] = [{"url": url(path), "name": filename, "label": label}] if os.path.isfile(path) else []
+        if mode == layered_materials.MODE:
+            groups["stickers"] = [{"url": url(path), "name": os.path.basename(path)}
+                                  for path in sorted(glob.glob(os.path.join(d, "stickers", "*.png")))
+                                  if not path.endswith("_raw.png")]
         return groups
 
     groups = {"backgrounds": [], "counter": [], "goods": [], "refclean": [], "cands": [],
@@ -1295,9 +1566,10 @@ STICKER_BY_PID = {}          # pid -> {key, tid, meta}  预生成/复用
 
 @app.post("/api/cancel/{job_id}")
 def cancel_job(job_id: str):
-    j = JOBS.get(job_id)
-    if j:
-        j["cancel"] = True
+    with LOCK:
+        j = JOBS.get(job_id)
+        if j and (j.get("scene_mode") != OPENAI_SCENE_MODE or j["status"] in ("queued", "running")):
+            j["cancel"] = True
     for t in STICKER_TASKS.values():
         if t.get("job") == job_id:
             t["cancel"] = True
@@ -1329,6 +1601,10 @@ def _hexpal(colors, n=3):
 
 @app.post("/api/stickers/{pid}")
 def make_stickers(pid: str, payload: dict = None):
+    return _start_stickers(pid, payload)
+
+
+def _start_stickers(pid, payload=None, out_dir=FG_DIR):
     p = payload or {}
     lang = p.get("lang", "zh")
     a = PRODUCTS.get(pid, {}).get("analysis") or (p.get("analysis") if isinstance(p.get("analysis"), dict) else {}) or {}
@@ -1385,7 +1661,8 @@ def make_stickers(pid: str, payload: dict = None):
     has_price = bool((t.get("price") or "").strip())
     _k = "|".join([lang, price, str(n), str(t.get("title", "")), str(t.get("subtitle", "")),
                    str(t.get("promo_title", ""))])
-    _prev = STICKER_BY_PID.get(pid)
+    cache_key = pid, out_dir
+    _prev = STICKER_BY_PID.get(cache_key)
     if _prev and _prev.get("key") == _k:
         _t = STICKER_TASKS.get(_prev["tid"])
         if _t and _t.get("status") in ("running", "done"):
@@ -1397,7 +1674,9 @@ def make_stickers(pid: str, payload: dict = None):
             "variants": [], "pieces": {}, "texts": t,
             "compliance": compliance.check_all(t, lang), "error": None}
     STICKER_TASKS[tid] = task
-    STICKER_BY_PID[pid] = {"key": _k, "tid": tid}
+    STICKER_BY_PID[cache_key] = {"key": _k, "tid": tid}
+    os.makedirs(out_dir, exist_ok=True)
+    url_prefix = "/" + os.path.relpath(out_dir, ROOT)
 
     def work():
         deadline = time.time() + 420          # 贴片整单最多 7 分钟，超时就交已完成的
@@ -1406,7 +1685,7 @@ def make_stickers(pid: str, payload: dict = None):
             task["stage"] = "横幅"
 
             def on_done(i, path):
-                task["variants"].append({"i": i, "url": f"/fg/{os.path.basename(path)}"})
+                task["variants"].append({"i": i, "url": f"{url_prefix}/{os.path.basename(path)}"})
                 task["done"] += 1
 
             _short = {}
@@ -1421,18 +1700,18 @@ def make_stickers(pid: str, payload: dict = None):
             _done_sg = False
             if USE_Q21_STICKER and stickers_q21:
                 try:
-                    out_sg = os.path.join(FG_DIR, f"{pid}_sg_{lang}_0.png")
+                    out_sg = os.path.join(out_dir, f"{pid}_sg_{lang}_0.png")
                     stickers_q21.slogan(_short.get("slogan_line1") or t.get("title") or "LIVE",
                                         _short.get("slogan_line2") or t.get("subtitle") or "",
                                         None, out_sg, idx=0, palette=_pal)
-                    task["variants"].append({"i": 1, "url": f"/fg/{os.path.basename(out_sg)}"})
-                    task["done"] += 1; _done_sg = True
+                    on_done(1, out_sg)
+                    _done_sg = True
                     print("slogan q21 ok", flush=True)
                 except Exception as e:
                     print("slogan q21 failed", str(e)[:70], flush=True)
             if not _done_sg:
                 try:
-                    stickers.generate_slogans(pid, a.get("category", "home"), lang, t, FG_DIR, n=1,
+                    stickers.generate_slogans(pid, a.get("category", "home"), lang, t, out_dir, n=1,
                                               deadline=deadline, on_done=on_done)
                 except Exception as e:
                     print("slogans fail", str(e)[:80])
@@ -1440,18 +1719,18 @@ def make_stickers(pid: str, payload: dict = None):
             _done_bs = False
             if USE_Q21_STICKER and stickers_q21:
                 try:
-                    out_bs = os.path.join(FG_DIR, f"{pid}_bs_{lang}_0.png")
+                    out_bs = os.path.join(out_dir, f"{pid}_bs_{lang}_0.png")
                     _word = (_short.get("badge") or t.get("badge") or t.get("promo_title")
                              or t.get("title") or "SALE")[:10]
                     stickers_q21.burst(_word, None, out_bs, idx=0, palette=_pal)
-                    task["variants"].append({"i": 2, "url": f"/fg/{os.path.basename(out_bs)}"})
-                    task["done"] += 1; _done_bs = True
+                    on_done(2, out_bs)
+                    _done_bs = True
                     print("burst q21 ok", flush=True)
                 except Exception as e:
                     print("burst q21 failed", str(e)[:70], flush=True)
             if not _done_bs:
                 try:
-                    stickers.generate_bursts(pid, a.get("category", "home"), lang, t, FG_DIR, n=1,
+                    stickers.generate_bursts(pid, a.get("category", "home"), lang, t, out_dir, n=1,
                                              deadline=deadline, on_done=on_done)
                 except Exception as e:
                     print("bursts fail", str(e)[:80])
@@ -1480,12 +1759,12 @@ def make_stickers(pid: str, payload: dict = None):
                         texts3.append({"line1": t.get("title") or "Linia", "line2": t.get("subtitle") or ""})
                     made = 0
                     for i in range(min(n, 4)):
-                        out_png = os.path.join(FG_DIR, f"{pid}_bn_{lang}_{i}.png")
+                        out_png = os.path.join(out_dir, f"{pid}_bn_{lang}_{i}.png")
                         _tx = texts3[i]
                         _pal = _hexpal(a.get("colors"))
                         stickers_q21.banner(_tx["line1"], _tx["line2"], None, out_png, idx=i, palette=_pal)
-                        task["variants"].append({"i": i, "url": f"/fg/{os.path.basename(out_png)}"})
-                        task["done"] += 1; made += 1
+                        on_done(i, out_png)
+                        made += 1
                     if made:
                         task["variants"] = sorted(task["variants"], key=lambda x: x["i"])
                         task["status"] = "done"
@@ -1493,15 +1772,14 @@ def make_stickers(pid: str, payload: dict = None):
                         return
                 except Exception as e:
                     print("q21 banner failed, fallback H3:", str(e)[:80], flush=True)
-            res = stickers.generate_banners(pid, a.get("category", "home"), lang, t, FG_DIR, n=n,
+            res = stickers.generate_banners(pid, a.get("category", "home"), lang, t, out_dir, n=n,
                                             style_briefs=briefs or None, on_done=on_done, deadline=deadline)
             if not task["variants"]:
                 plate_bn = os.path.join(FG_DIR, f"{pid}_st_banner.png")
-                out_bn = os.path.join(FG_DIR, f"{pid}_banner_{lang}_piece.png")
+                out_bn = os.path.join(out_dir, f"{pid}_banner_{lang}_piece.png")
                 try:
                     if stickers.render_banner_piece(plate_bn, t, out_bn):
-                        task["variants"].append({"i": 0, "url": f"/fg/{os.path.basename(out_bn)}"})
-                        task["done"] = min(task["total"], task["done"] + 1)
+                        on_done(0, out_bn)
                         print("banner fallback piece", flush=True)
                 except Exception as e:
                     print("banner fallback fail", str(e)[:80])
