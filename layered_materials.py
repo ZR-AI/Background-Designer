@@ -12,6 +12,7 @@ from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFilter, ImageFont
 
 import i18n
 from live_materials import MATTE_COLORS, _deepseek
+import sticker_fonts
 
 
 MODE = "layered"
@@ -102,6 +103,9 @@ def design_banner(background, products, lang, price):
 
 
 def _banner_font(lang):
+    spec = sticker_fonts.lang_font(lang)
+    if spec and os.path.isfile(spec[0]):
+        return spec
     preferred = i18n.info(lang)[1]
     if os.path.isfile(preferred):
         return preferred, 0
@@ -135,16 +139,17 @@ def render_banner(plan, lang, size, path):
     edge = max(1, band_height // 35)
     draw.rounded_rectangle((margin, 0, width - margin - 1, band_height - 1),
                            radius=band_height // 5, fill=base, outline=accent, width=edge)
-    font_path, font_index = _banner_font(lang)
+    font_spec = _banner_font(lang)
     font_size = max(8, round(band_height * .48))
     while True:
-        font = ImageFont.truetype(font_path, font_size, index=font_index)
-        x0, y0, x1, y1 = draw.textbbox((0, 0), plan["title"], font=font)
+        x0, y0, x1, y1 = sticker_fonts.measure_bbox(plan["title"], font_spec, font_size)
         if (x1 - x0 <= width * .82 and y1 - y0 <= band_height * .7) or font_size <= 6:
             break
         font_size = max(6, round(font_size * .87))
-    draw.text(((width - x1 + x0) / 2 - x0, (band_height - y1 + y0) / 2 - y0),
-              plan["title"], font=font, fill=ink)
+    sticker_fonts.draw_runs(
+        draw, ((width - x1 - x0) / 2, (band_height - y1 - y0) / 2),
+        plan["title"], font_spec, font_size, fill=ink,
+    )
     banner.save(path)
 
 

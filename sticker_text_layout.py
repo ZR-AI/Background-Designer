@@ -1,33 +1,85 @@
 """Fit editable side-card wording inside a fixed area."""
 
 from functools import cache, partial
-import re
 import unicodedata
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
+
+import sticker_fonts
 
 
-_WORD = re.compile(r"[¥￥$€£]?[A-Za-z0-9]+(?:[.,:/_+’'\-][A-Za-z0-9]+)*[%％]?")
+_CURRENCY_PREFIX = set("¥￥$€£฿₫₽₱₩")
+_WORD_CONNECTOR = set(".,:/_+’'-")
+_TRAILING_MARK = set("%％")
 _OPENING = tuple("（(［[【「『《〈“‘")
 _CLOSING = "，。！？：；、…）)］]】」』》〉”’"
 _JOINER = "\u200d"
+_LEADING_VOWELS = frozenset("\u0e40\u0e41\u0e42\u0e43\u0e44\u0ec0\u0ec1\u0ec2\u0ec3\u0ec4")
+
+
+def _is_space_word_char(char):
+    """Letters from space-delimited scripts (Latin/Vietnamese/Malay/Filipino/Russian) + digits."""
+    code = ord(char)
+    if char.isdigit():
+        return True
+    if not char.isalpha():
+        return False
+    # Exclude CJK, Hangul, Kana, Thai, Lao, Khmer, Myanmar (which wrap without spaces)
+    if (
+        0x0E00 <= code <= 0x0EFF
+        or 0x1000 <= code <= 0x109F
+        or 0x1780 <= code <= 0x17FF
+        or 0x3040 <= code <= 0x30FF
+        or 0x3400 <= code <= 0x9FFF
+        or 0xAC00 <= code <= 0xD7AF
+        or 0xF900 <= code <= 0xFAFF
+    ):
+        return False
+    return True
 
 
 def _clusters(text):
-    """Keep combining marks and joined characters with their base glyph."""
+    """Keep combining marks, ZWJ sequences, and Thai/Lao leading vowels with their base glyph."""
     cluster = ""
+    attach_next = False
     for char in text:
         joint = (
             unicodedata.category(char).startswith("M")
             or char == _JOINER or cluster.endswith(_JOINER)
             or "\U0001f3fb" <= char <= "\U0001f3ff"
+            or attach_next
         )
+        attach_next = False
         if cluster and not joint:
             yield cluster
             cluster = ""
         cluster += char
+        if char in _LEADING_VOWELS:
+            attach_next = True
     if cluster:
         yield cluster
+
+
+def _match_word(line, offset):
+    n = len(line)
+    pos = offset
+    if pos < n and line[pos] in _CURRENCY_PREFIX:
+        pos += 1
+    start_body = pos
+    while pos < n:
+        ch = line[pos]
+        if _is_space_word_char(ch) or unicodedata.category(ch).startswith("M"):
+            pos += 1
+            continue
+        if ch in _WORD_CONNECTOR and pos > start_body and pos + 1 < n and _is_space_word_char(line[pos + 1]):
+            pos += 1
+            continue
+        break
+    if pos == start_body:
+        return None
+    if pos < n and line[pos] in _TRAILING_MARK:
+        pos += 1
+    return pos
 
 
 def _tokens(line):
@@ -39,8 +91,8 @@ def _tokens(line):
     units = []
     offset = 0
     while offset < len(line):
-        word = _WORD.match(line, offset)
-        next_offset = word.end() if word else offset + len(clusters[offset])
+        word_end = _match_word(line, offset)
+        next_offset = word_end if word_end else offset + len(clusters[offset])
         while next_offset < len(line) and next_offset not in clusters:
             next_offset += 1
         unit = line[offset:next_offset]
@@ -166,19 +218,19 @@ def fit_mask(text, font_spec, size, *, direction, max_size, padding):
         if min(inner_width, inner_height) <= 0:
             upper = candidate - 1
             continue
-        font = ImageFont.truetype(path, candidate, index=index)
-        result = layout(paragraphs, cache(font.getbbox), candidate, inner_width, inner_height)
+        bbox = cache(lambda s, _size=candidate: sticker_fonts.measure_bbox(s, font_spec, _size))
+        result = layout(paragraphs, bbox, candidate, inner_width, inner_height)
         if result is None:
             upper = candidate - 1
         else:
-            best = font, margin, result
+            best = candidate, margin, result
             lower = candidate + 1
 
     if best is None:
         return None
-    font, margin, placed = best
+    font_size, margin, placed = best
     mask = Image.new("L", size)
     draw = ImageDraw.Draw(mask)
     for fragment, x, y in placed:
-        draw.text((x + margin, y + margin), fragment, font=font, fill=255)
-    return (mask, font.size) if mask.getbbox() else None
+        sticker_fonts.draw_runs(draw, (x + margin, y + margin), fragment, font_spec, font_size, fill=255)
+    return (mask, font_size) if mask.getbbox() else None

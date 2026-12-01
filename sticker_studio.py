@@ -21,6 +21,7 @@ from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
 
 import openai_scene
 import runninghub_scene
+import sticker_fonts
 import sticker_typography
 from layered_materials import _banner_font
 
@@ -109,13 +110,13 @@ _CARD_COPY_AREAS = {
 }
 _SIDE_COPY_AREAS = {"coupon": (.16, .17, .84, .83), **_CARD_COPY_AREAS}
 FIELDS = {
-    "headline": ("顶部主标题", 20),
-    "subhead": ("副横幅", 32),
-    "coupon": ("左侧贴片", 40),
-    "card_top": ("右侧卡片 · 上", 40),
-    "card_middle": ("右侧卡片 · 中", 40),
-    "card_bottom": ("右侧卡片 · 下", 40),
-    "footer": ("底栏", 40),
+    "headline": ("顶部主标题", 60),
+    "subhead": ("副横幅", 80),
+    "coupon": ("左侧贴片", 100),
+    "card_top": ("右侧卡片 · 上", 100),
+    "card_middle": ("右侧卡片 · 中", 100),
+    "card_bottom": ("右侧卡片 · 下", 100),
+    "footer": ("底栏", 100),
 }
 
 SHEET_PROMPT = """原创电商直播素材底板，竖版 9:16，输出真正透明的 PNG。以下坐标均为整张图的百分比：
@@ -308,9 +309,12 @@ def _type_treatment(style, direction):
 def _brush_supports(text):
     if not BRUSH_FONT.is_file():
         return False
+    cjk_chars = {ch for ch in text if "\u4e00" <= ch <= "\u9fff"}
+    if not cjk_chars:
+        return False
     font = ImageFont.truetype(str(BRUSH_FONT), 32)
     missing = bytes(font.getmask("\U0010FFFF"))
-    return all(bytes(font.getmask(char)) != missing for char in set(text) if not char.isspace())
+    return all(bytes(font.getmask(char)) != missing for char in cjk_chars)
 
 
 def _font(style, *, heading="", treatment=None):
@@ -331,13 +335,14 @@ def _text(image, text, area, style, font_spec, title, treatment=None, *, flow=No
     available_width, available_height = right - left, bottom - top
     draw = ImageDraw.Draw(image)
     for size in range(max(1, round(min(available_width * .55, available_height * .95))), 0, -2):
-        font = ImageFont.truetype(font_spec[0], size, index=font_spec[1])
         stroke = max(1, round(size * (.042 if title else .022)))
-        x0, y0, x1, y1 = draw.textbbox((0, 0), text, font=font, stroke_width=stroke)
+        x0, y0, x1, y1 = sticker_fonts.measure_bbox(text, font_spec, size, stroke_width=stroke)
         if x1 - x0 <= available_width and y1 - y0 <= available_height:
-            draw.text(
+            sticker_fonts.draw_runs(
+                draw,
                 ((left + right - x0 - x1) / 2, (top + bottom - y0 - y1) / 2),
-                text, font=font, fill=style["title" if title else "ink"],
+                text, font_spec, size,
+                fill=style["title" if title else "ink"],
                 stroke_width=stroke, stroke_fill=style["outline"],
             )
             return

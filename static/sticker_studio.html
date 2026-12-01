@@ -249,8 +249,8 @@
     $("componentFields").disabled = !state.selected;
     $("typography").disabled = !state.selected;
     $("copyHint").textContent = state.selected
-      ? (sideCopyFields().length ? "文字同步到预览和导出图。侧边文案可按回车手动换行。"
-        : "输入后即时叠加到预览和导出图。留空的组件保持无字。")
+      ? (sideCopyFields().length ? "支持汉语、英语、越南语、泰语、马来语、菲律宾语、新加坡、东南亚、东亚及俄语混排；侧边文案可按回车换行。"
+        : "支持多语言即时叠加到预览和导出图。留空的组件保持无字。")
       : "选择一套素材后即可填写文案。";
     for (const button of controls) button.disabled = !state.selected || state.downloading;
   }

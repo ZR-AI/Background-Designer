@@ -7,9 +7,10 @@ import threading
 
 import chroma
 import rh_h3
+import sticker_fonts
 
-FB = "/home/algoteam/.fonts/NotoSansSC-Bold.otf"
-FR = "/home/algoteam/.fonts/NotoSansSC-Regular.otf"
+FB = sticker_fonts.script_font("cjk")[0]
+FR = sticker_fonts.script_font("cjk", regular=True)[0]
 
 PROMPTS = {
     "banner": ("生成一张电商贴片底板（纯绿幕抠图），后续由程序在上面写字。\n"

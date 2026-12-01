@@ -1,8 +1,9 @@
 """Typeset editable Chinese wording with a finish suited to the sticker."""
 
-from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageColor, ImageDraw, ImageFilter
 import numpy as np
 
+import sticker_fonts
 from sticker_text_layout import fit_mask
 
 
@@ -56,16 +57,14 @@ def _fit(text, font_spec, width, height, title, finish):
     best = None
     lower = 1
     upper = max(1, round(min(width * .58, height * 1.14)))
-    path, index = font_spec
     while lower <= upper:
         size = (lower + upper) // 2
-        font = ImageFont.truetype(path, size, index=index)
-        x0, y0, x1, y1 = font.getbbox(text)
+        x0, y0, x1, y1 = sticker_fonts.measure_bbox(text, font_spec, size)
         rim, depth = _edges(size, title, finish)
         # The full finish must fit inside the text zone, including its shadow.
         pad = rim + depth + 2
         if x1 - x0 + 2 * pad <= width and y1 - y0 + 2 * pad <= height:
-            best = (font, (x0, y0, x1, y1), rim, depth)
+            best = (size, (x0, y0, x1, y1), rim, depth)
             lower = size + 1
         else:
             upper = size - 1
@@ -131,11 +130,12 @@ def draw_text(image, text, area, style, font_spec, title, treatment, *, flow=Non
         fitted = _fit(text, font_spec, *size, title, finish)
         if not fitted:
             return
-        font, (x0, y0, x1, y1), rim, depth = fitted
+        font_size, (x0, y0, x1, y1), rim, depth = fitted
         shape = Image.new("L", size)
-        ImageDraw.Draw(shape).text(
+        sticker_fonts.draw_runs(
+            ImageDraw.Draw(shape),
             ((size[0] - x0 - x1) / 2, (size[1] - y0 - y1) / 2),
-            text, font=font, fill=255,
+            text, font_spec, font_size, fill=255,
         )
     if shape.getbbox() is None:
         return

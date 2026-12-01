@@ -1280,10 +1280,12 @@ async function boot(){
   if(nx) nx.oninput=()=>{ DRAG.off.goods.dx=+nx.value/100; applyPreview(); };
   if(ny) ny.oninput=()=>{ DRAG.off.goods.dy=+ny.value/100; applyPreview(); };
   $("#dragBtn").classList.add("on");
-  const LANGS = [["fil","Filipino / Taglish · 菲律宾语"],["en","English · 英语"],["zh","中文"],["zh-TW","繁體中文 · 繁体中文"],
-    ["ja","日本語 · 日语"],["ko","한국어 · 韩语"],["ru","Русский · 俄语"],["de","Deutsch · 德语"],["it","Italiano · 意大利语"],
-    ["ar","العربية · 阿拉伯语"],["th","ไทย · 泰语"],["vi","Tiếng Việt · 越南语"],["id","Bahasa Indonesia · 印尼语"],
-    ["ms","Bahasa Melayu · 马来语"],["fr","Français · 法语"],["pt","Português · 葡萄牙语"],["es","Español · 西班牙语"]];
+  const LANGS = [["zh","中文 · 汉语"],["zh-TW","繁體中文 · 东亚"],["ja","日本語 · 日语/东亚"],["ko","한국어 · 韩语/东亚"],
+    ["en","English · 英文"],["sg","Singapore · 新加坡语"],["vi","Tiếng Việt · 越南语"],["th","ไทย · 泰语"],
+    ["ms","Bahasa Melayu · 马来语"],["id","Bahasa Indonesia · 印尼语/东南亚"],["fil","Filipino / Taglish · 菲律宾语"],
+    ["km","ភាសាខ្មែរ · 柬埔寨语/东南亚"],["my","မြန်မာ · 缅甸语/东南亚"],["lo","ລາວ · 老挝语/东南亚"],
+    ["ru","Русский · 俄语"],["de","Deutsch · 德语"],["it","Italiano · 意大利语"],
+    ["ar","العربية · 阿拉伯语"],["fr","Français · 法语"],["pt","Português · 葡萄牙语"],["es","Español · 西班牙语"]];
   $("#fLang").innerHTML = LANGS.map(([c,l])=>`<option value="${c}"${c==="zh"?" selected":""}>${l}</option>`).join("");
   // 切换语言时清空手填文案，避免旧语言（如中文）的文案覆盖新语言默认值
   $("#fLang").onchange=()=>{

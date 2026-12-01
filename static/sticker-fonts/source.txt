@@ -1,1 +1,2 @@
 https://raw.githubusercontent.com/google/fonts/406197b91ff39a93061c2c2eeaee67ddf2ae1f0d/ofl/mashanzheng
+https://github.com/notofonts/noto-fonts (Noto Sans/Serif, Thai, Khmer, Myanmar, Lao, Tamil - SIL OFL 1.1)
