@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import inspect
 from io import BytesIO
 import json
 import os
@@ -308,9 +309,17 @@ def _place_foreground(source, size):
     return foreground
 
 
-def generate_layers(product_path, plan, output_dir, size, progress=None, *, renderer=None):
+def _call_renderer(renderer, prompt, size, **kwargs):
+    params = inspect.signature(renderer).parameters
+    accepts_var = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+    filtered = kwargs if accepts_var else {k: v for k, v in kwargs.items() if k in params}
+    return renderer(prompt, size, **filtered)
+
+
+def generate_layers(product_path, plan, output_dir, size, progress=None, *, renderer=None, diagnostic_dir=None):
     """Generate same-size background, transparent foreground, and preview PNGs."""
     images = _product_images(product_path)
+    diag = Path(diagnostic_dir) if diagnostic_dir is not None else None
     settings = {
         "model": os.environ.get("OPENAI_SCENE_IMAGE_MODEL") or DEFAULT_IMAGE_MODEL,
         "quality": os.environ.get("OPENAI_SCENE_IMAGE_QUALITY") or DEFAULT_IMAGE_QUALITY,
@@ -320,7 +329,11 @@ def generate_layers(product_path, plan, output_dir, size, progress=None, *, rend
     if progress:
         progress("bg")
     if renderer:
-        backdrop = renderer(plan["background_prompt"], size)
+        backdrop = _call_renderer(
+            renderer, plan["background_prompt"], size,
+            diagnostic_path=(diag / "bg_raw.png") if diag else None,
+            kind="background",
+        )
     else:
         background_response = _request("/images/generations", 240, json={
             **settings, "background": "opaque", "prompt": plan["background_prompt"],
@@ -336,9 +349,11 @@ def generate_layers(product_path, plan, output_dir, size, progress=None, *, rend
     reference.save(reference_bytes, "JPEG", quality=90)
     background_reference = (reference_bytes.getvalue(), "image/jpeg")
     if renderer:
-        generated = renderer(
-            plan["foreground_prompt"], size, references=[*images, background_reference],
+        generated = _call_renderer(
+            renderer, plan["foreground_prompt"], size, references=[*images, background_reference],
             cutout=True, palette=plan["palette"],
+            diagnostic_path=(diag / "fg_raw.png") if diag else None,
+            kind="foreground",
         )
     else:
         extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}

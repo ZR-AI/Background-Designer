@@ -42,13 +42,13 @@
   .run-options { display: flex; gap: 8px; flex-wrap: wrap; }
   #provider { padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); }
   #run { white-space: nowrap; padding: 11px 21px; }
-  .layout { display: grid; grid-template-columns: minmax(196px, 248px) minmax(300px, 1fr) minmax(240px, 306px);
+  .layout { display: grid; grid-template-columns: minmax(220px, 264px) minmax(300px, 1fr) minmax(248px, 314px);
     border: 1px solid var(--line); border-radius: 15px; background: var(--surface); overflow: hidden; margin-bottom: 30px; }
   .shelf, .editor { padding: 19px; }
   .shelf { border-right: 1px solid var(--line); }
   .editor { border-left: 1px solid var(--line); }
-  .library-tabs { display: flex; gap: 6px; margin-top: 12px; }
-  .library-tabs button { flex: 1; padding: 7px 5px; white-space: nowrap; font-size: 12px; }
+  .library-tabs { display: flex; gap: 5px; margin-top: 12px; }
+  .library-tabs button { flex: 1; padding: 7px 4px; white-space: nowrap; font-size: 12px; }
   .library-tabs button[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; }
   #libraryKits { display: grid; gap: 10px; margin-top: 12px; max-height: 410px; overflow-y: auto;
     padding: 3px; margin-inline: -3px; }
@@ -152,6 +152,7 @@
       <h2 id="kitsTitle">素材库</h2>
       <div class="library-tabs" role="group" aria-label="素材库分类">
         <button type="button" data-library="generated" aria-pressed="true">生成素材</button>
+        <button type="button" data-library="scene" aria-pressed="false">AI自动布景</button>
         <button type="button" data-library="example" aria-pressed="false">内置示例</button>
       </div>
       <div id="libraryKits"></div>
@@ -167,7 +168,7 @@
       <div class="stage-tools">
         <span>竖屏预览 · 9∶16</span>
         <select id="backdrop" aria-label="预览背景">
-          <option value="gradient">配套渐变</option>
+          <option value="gradient">配套背景</option>
           <option value="white">白底</option>
           <option value="transparent">透明底</option>
         </select>
@@ -205,7 +206,7 @@
   const $ = id => document.getElementById(id);
   const path = "/api/sticker-studio";
   const controls = ["downloadZip", "downloadGradient", "downloadOverlay"].map($);
-  const state = { job: null, selected: null, drafts: new Map(), library: [], filter: "generated",
+  const state = { job: null, selected: null, drafts: new Map(), library: [], scenes: [], filter: "generated",
     libraryStatus: "loading", libraryRequest: null, followBatch: false, renderRequest: null, renderTimer: null,
     previewUrl: null, config: null, busy: false, downloading: false };
   const params = new URLSearchParams(location.search);
@@ -213,6 +214,9 @@
   const selectedKitKey = "sticker-studio-selected";
   const typographyKey = "sticker-studio-typography";
   const kitKey = kit => kit ? kit.batch_id + "/" + kit.id : "";
+  const allLibraryItems = () => [...state.library, ...state.scenes];
+  const isSceneKit = kit => kit?.source === "scene" || kit?.batch_id === "scene";
+  const fieldOwnerSlot = field => field.startsWith("card_") ? "cards" : field;
   const sideCopyFields = () => state.config?.side_copy_fields || [];
   const componentFields = () => state.config?.components || {};
   const dates = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -303,6 +307,52 @@
     return draft;
   }
 
+  function resolveSlotSource(slot, kit = state.selected) {
+    if (!kit) return null;
+    const draft = kitDraft(kit.batch_id, kit.id);
+    const override = draft.components[slot];
+    if (override) {
+      if (override.batch_id === "none" && override.id === "none") return null;
+      return allLibraryItems().find(item => kitKey(item) === kitKey(override)) || override;
+    }
+    if (isSceneKit(kit)) {
+      if (slot === "scene_bg" || slot === "scene_fg") return kit;
+      if ((slot === "coupon" || slot === "cards") && kit.available_slots?.includes(slot)) return kit;
+      return null;
+    }
+    return (slot === "scene_bg" || slot === "scene_fg") ? null : kit;
+  }
+
+  function updateCopyFieldStates() {
+    if (!state.selected) return;
+    for (const input of $("fields").querySelectorAll("input, textarea")) {
+      const slot = fieldOwnerSlot(input.name);
+      const source = resolveSlotSource(slot);
+      const editable = !!source && !isSceneKit(source);
+      input.disabled = !editable;
+      input.placeholder = editable ? ""
+        : source ? "当前使用 AI 自动布景竖牌，切换为贴片素材可编辑文案"
+        : "当前未启用该组件，可在「搭配组件」中选用";
+    }
+    for (const select of $("fields").querySelectorAll("select")) {
+      const slot = fieldOwnerSlot(select.dataset.field);
+      const source = resolveSlotSource(slot);
+      select.disabled = !source || isSceneKit(source);
+    }
+  }
+
+  function updateStageBackdrop() {
+    if (!state.selected) return;
+    const bgSource = resolveSlotSource("scene_bg");
+    if (bgSource?.background_url) {
+      $("paper").style.setProperty("--kit-background", `url("${bgSource.background_url}") center / cover no-repeat`);
+      $("downloadGradient").textContent = "下载含背景整图 PNG";
+    } else {
+      applyGradient($("paper"), state.selected);
+      $("downloadGradient").textContent = "下载渐变整图 PNG";
+    }
+  }
+
   function updateDraft(section, name, value) {
     if (!state.selected) return;
     const { batch_id: batch, id } = state.selected;
@@ -310,6 +360,10 @@
     if (value === null) delete fields[name];
     else fields[name] = value;
     saveDrafts(batch);
+    if (section === "components") {
+      updateStageBackdrop();
+      updateCopyFieldStates();
+    }
     state.renderRequest?.abort();
     clearTimeout(state.renderTimer);
     state.renderTimer = setTimeout(renderPreview, 220);
@@ -379,8 +433,8 @@
     params.set("kit", key);
     writeUrl();
     try { localStorage.setItem(selectedKitKey, key); } catch {}
-    const filter = kit.source === "example" ? "example" : "generated";
-    applyGradient($("paper"), kit);
+    const filter = kit.source === "example" ? "example" : isSceneKit(kit) ? "scene" : "generated";
+    updateStageBackdrop();
     setPreview(kit.preview);
     message("editNotice", "");
     const draft = kitDraft(kit.batch_id, kit.id);
@@ -391,8 +445,9 @@
       select.value = draft.directions[select.dataset.field] === "vertical" ? "vertical" : "horizontal";
     }
     syncComponentChoices();
+    updateCopyFieldStates();
     const hasMixedComponents = Object.keys(componentFields()).some(slot => draft.components[slot]);
-    if (hasMixedComponents || Object.values(draft.copy).some(value => value.trim())) renderPreview();
+    if (isSceneKit(kit) || hasMixedComponents || Object.values(draft.copy).some(value => value.trim())) renderPreview();
     updateControls();
     if (state.filter !== filter) {
       state.filter = filter;
@@ -456,7 +511,11 @@
           updateDraft("components", slot, null);
           return;
         }
-        const kit = state.library.find(item => kitKey(item) === select.value);
+        if (select.value === "none/none") {
+          updateDraft("components", slot, { batch_id: "none", id: "none" });
+          return;
+        }
+        const kit = allLibraryItems().find(item => kitKey(item) === select.value);
         if (kit) updateDraft("components", slot, { batch_id: kit.batch_id, id: kit.id });
       };
       row.append(title, select);
@@ -466,35 +525,78 @@
 
   function kitSourceLabel(kit) {
     if (kit.source === "example") return "内置示例";
+    if (isSceneKit(kit)) {
+      const provider = kit.provider === "runninghub" ? "RunningHub" : "OpenAI";
+      const time = kit.created ? dates.format(new Date(kit.created * 1000)) : "";
+      return [kit.style_label || provider, time].filter(Boolean).join(" · ");
+    }
     const provider = kit.source === "runninghub" ? "RunningHub" : "OpenAI";
     return kit.created ? provider + " · " + dates.format(new Date(kit.created * 1000)) : provider;
+  }
+
+  function buildOptionGroup(label, items) {
+    if (!items.length) return null;
+    const countByName = new Map();
+    for (const kit of items) countByName.set(kit.name, (countByName.get(kit.name) || 0) + 1);
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const kit of items) {
+      const text = countByName.get(kit.name) > 1 ? kit.name + " · " + kitSourceLabel(kit) : kit.name;
+      group.append(new Option(text, kitKey(kit)));
+    }
+    return group;
   }
 
   function syncComponentChoices() {
     const selects = $("componentFields").querySelectorAll("select");
     if (!state.selected || !selects.length) return;
     const baseKey = kitKey(state.selected);
+    const baseIsScene = isSceneKit(state.selected);
     const draft = kitDraft(state.selected.batch_id, state.selected.id);
-    const sources = state.library.filter(kit => kitKey(kit) !== baseKey);
-    const countByName = new Map();
-    for (const kit of sources) countByName.set(kit.name, (countByName.get(kit.name) || 0) + 1);
+    const stickerSources = state.library.filter(kit => kitKey(kit) !== baseKey);
+    const sceneSources = state.scenes.filter(kit => kitKey(kit) !== baseKey);
     for (const select of selects) {
-      const options = sources.map(kit => {
-        const label = countByName.get(kit.name) > 1 ? kit.name + " · " + kitSourceLabel(kit) : kit.name;
-        return new Option(label, kitKey(kit));
-      });
-      const sourceKey = kitKey(draft.components[select.dataset.slot]);
-      if (sourceKey && sourceKey !== baseKey && !options.some(option => option.value === sourceKey)) {
-        const missing = new Option("原来源暂未列出", sourceKey);
-        missing.disabled = true;
-        options.push(missing);
+      const slot = select.dataset.slot;
+      const children = [];
+      const baseHasSlot = baseIsScene
+        ? Boolean(state.selected.available_slots?.includes(slot))
+        : (slot !== "scene_bg" && slot !== "scene_fg");
+      if (slot === "scene_bg") {
+        children.push(new Option(baseHasSlot ? "本套背景" : "跟随预览渐变", ""));
+        if (baseHasSlot) children.push(new Option("改用配套渐变（隐藏原背景）", "none/none"));
+      } else if (slot === "scene_fg") {
+        children.push(new Option(baseHasSlot ? "本套展台" : "不显示", ""));
+        if (baseHasSlot) children.push(new Option("不显示", "none/none"));
+      } else {
+        children.push(new Option(baseHasSlot ? (baseIsScene ? "本套竖牌" : "本套素材") : "不显示", ""));
+        if (baseHasSlot) children.push(new Option("不显示", "none/none"));
       }
-      select.replaceChildren(new Option("本套素材", ""), ...options);
-      select.value = sourceKey === baseKey ? "" : sourceKey;
+
+      if (slot !== "scene_bg" && slot !== "scene_fg") {
+        const stickerGroup = buildOptionGroup("贴片素材", stickerSources);
+        if (stickerGroup) children.push(stickerGroup);
+      }
+      if (slot === "scene_bg" || slot === "scene_fg" || slot === "coupon" || slot === "cards") {
+        const eligibleScenes = sceneSources.filter(kit => kit.available_slots?.includes(slot));
+        const sceneLabel = (slot === "coupon" || slot === "cards") ? "AI 自动布景（竖牌）" : "AI 自动布景";
+        const sceneGroup = buildOptionGroup(sceneLabel, eligibleScenes);
+        if (sceneGroup) children.push(sceneGroup);
+      }
+
+      select.replaceChildren(...children);
+      const sourceKey = kitKey(draft.components[slot]);
+      const validValue = sourceKey === baseKey ? "" : sourceKey;
+      if (validValue && !Array.from(select.options).some(option => option.value === validValue)) {
+        const missing = new Option("原来源暂未列出", validValue);
+        missing.disabled = true;
+        select.append(missing);
+      }
+      select.value = validValue;
     }
   }
 
   function filteredLibrary() {
+    if (state.filter === "scene") return state.scenes;
     return state.library.filter(kit => (kit.source === "example" ? "example" : "generated") === state.filter);
   }
 
@@ -543,7 +645,9 @@
     markLibrarySelection();
     message("libraryNotice", state.libraryStatus === "error" ? "素材库暂时无法读取，刷新页面可重试。"
       : state.libraryStatus === "loading" ? "正在读取素材库…"
-      : visible.length ? "" : state.filter === "generated" ? "生成成功的套装会自动加入这里。" : "暂无内置示例。");
+      : visible.length ? ""
+      : state.filter === "scene" ? "在「AI 自动布景」生成成功的商品布景会自动收录到这里，可单独使用或跨套搭配。"
+      : state.filter === "generated" ? "生成成功的套装会自动加入这里。" : "暂无内置示例。");
   }
 
   async function loadLibrary() {
@@ -553,7 +657,8 @@
     try {
       const data = await (await request("/library", { cache: "no-store", signal: controller.signal })).json();
       if (controller.signal.aborted) return;
-      state.library = data.kits;
+      state.library = data.kits || [];
+      state.scenes = data.scenes || [];
       state.libraryStatus = "ready";
     } catch {
       if (controller.signal.aborted) return;
@@ -561,11 +666,13 @@
     }
     renderLibrary();
     syncComponentChoices();
+    updateStageBackdrop();
+    updateCopyFieldStates();
   }
 
   function chooseFromLibrary(key) {
-    const kit = state.library.find(item => kitKey(item) === key)
-      || filteredLibrary()[0] || state.library[0];
+    const kit = allLibraryItems().find(item => kitKey(item) === key)
+      || filteredLibrary()[0] || state.library[0] || state.scenes[0];
     if (kit) selectKit(kit);
   }
 
@@ -658,7 +765,9 @@
     message("notice", "");
     try {
       const query = new URLSearchParams({ provider: $("provider").value });
-      const previous = state.job?.id || state.selected?.batch_id;
+      const selectedBatch = state.selected && /^[0-9a-f]{32}$/.test(state.selected.batch_id)
+        ? state.selected.batch_id : null;
+      const previous = state.job?.id || selectedBatch;
       if (previous) query.set("previous_id", previous);
       const response = await request("/jobs?" + query, { method: "POST" });
       const { id } = await response.json();
@@ -726,7 +835,7 @@
       const validBatch = resume === "builtin" || /^[0-9a-f]{32}$/.test(resume || "");
       const key = params.get("kit");
       if (validBatch) {
-        const previous = state.library.find(kit => kitKey(kit) === key);
+        const previous = allLibraryItems().find(kit => kitKey(kit) === key);
         if (previous) selectKit(previous);
         state.busy = true;
         updateControls();

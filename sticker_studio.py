@@ -27,10 +27,13 @@ from layered_materials import _banner_font
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "out" / "sticker-studio"
+SCENE_JOBS = ROOT / "out" / "jobs"
 EXAMPLES = ROOT / "static" / "sticker-presets"
 BRUSH_FONT = ROOT / "static" / "sticker-fonts" / "MaShanZheng-Regular.ttf"
 SIZE = (1440, 2560)
 BUILTIN_BATCH = "builtin"
+SCENE_BATCH = "scene"
+NONE_BATCH = "none"
 _BUILTIN_LOCK = threading.Lock()
 router = APIRouter()
 log = logging.getLogger(__name__)
@@ -83,12 +86,15 @@ PLACEMENT = {
     "footer": (.025, .872, .975, .985),
 }
 COMPONENTS = {
+    "scene_bg": "背景底图",
     "headline": "顶部主标题",
     "subhead": "副横幅",
     "coupon": "左侧贴片",
     "cards": "右侧三格卡",
+    "scene_fg": "底部商品展台",
     "footer": "底栏",
 }
+_SCENE_COMPONENT_SLOTS = ("scene_bg", "scene_fg", "coupon", "cards")
 _GUIDE_PLACEMENT = {
     "headline": (.09, .05, .91, .21),
     "subhead": (.20, .27, .80, .36),
@@ -337,14 +343,70 @@ def _text(image, text, area, style, font_spec, title, treatment=None, *, flow=No
             return
 
 
+def _scene_layer_image(folder, slot, size):
+    """Load a full-canvas RGBA layer and cropped component cutout from an AI scene job."""
+    if slot == "scene_fg":
+        with Image.open(folder / "scene_foreground.png") as source:
+            layer = ImageOps.contain(source.convert("RGBA"), size, Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA", size)
+        canvas.alpha_composite(layer, ((size[0] - layer.width) // 2, size[1] - layer.height))
+        bounds = canvas.getchannel("A").getbbox()
+        return canvas, (canvas.crop(bounds) if bounds else canvas)
+    if slot in ("coupon", "cards"):
+        with Image.open(folder / "stickers" / "scene_stickers.png") as source:
+            canvas = source.convert("RGBA")
+        if canvas.size != size:
+            canvas = canvas.resize(size, Image.Resampling.LANCZOS)
+        arr = np.array(canvas, dtype=np.uint8)
+        mid = size[0] // 2
+        if slot == "coupon":
+            arr[:, mid:, 3] = 0
+        else:
+            arr[:, :mid, 3] = 0
+        half = Image.fromarray(arr, "RGBA")
+        bounds = half.getchannel("A").getbbox()
+        return half, (half.crop(bounds) if bounds else half)
+    raise ValueError(f"Unsupported scene layer slot: {slot}")
+
+
+def _resolve_slot(slot, base_kit, component_overrides):
+    if slot in component_overrides:
+        return component_overrides[slot]
+    folder, style, direction = base_kit
+    if style.get("is_scene"):
+        if slot in ("scene_bg", "scene_fg"):
+            return base_kit
+        if slot in ("coupon", "cards") and (folder / "stickers" / "scene_stickers.png").is_file():
+            return base_kit
+        return None
+    return base_kit if slot in PLACEMENT else None
+
+
 def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
             copy_directions=None, component_overrides=None):
     layers = {}
     overlay = Image.new("RGBA", size)
     copy_directions = copy_directions or {}
     component_overrides = component_overrides or {}
+    base_kit = (folder, style, direction)
+
+    # Composite product booth foreground first so stickers/footer sit cleanly above it.
+    fg_source = _resolve_slot("scene_fg", base_kit, component_overrides)
+    if fg_source is not None:
+        fg_canvas, fg_cutout = _scene_layer_image(fg_source[0], "scene_fg", size)
+        overlay.alpha_composite(fg_canvas)
+        layers["scene_fg"] = fg_cutout
+
     for slot, (left, top, right, bottom) in PLACEMENT.items():
-        source_folder, source_style, source_direction = component_overrides.get(slot, (folder, style, direction))
+        resolved = _resolve_slot(slot, base_kit, component_overrides)
+        if resolved is None:
+            continue
+        source_folder, source_style, source_direction = resolved
+        if source_style.get("is_scene"):
+            scene_canvas, scene_cutout = _scene_layer_image(source_folder, slot, size)
+            overlay.alpha_composite(scene_canvas)
+            layers[slot] = scene_cutout
+            continue
         with Image.open(source_folder / f"{slot}.png") as source:
             plate = ImageOps.contain(source, (
                 round((right - left) * size[0]), round((bottom - top) * size[1]),
@@ -494,7 +556,54 @@ def _load_job(folder):
         raise HTTPException(404, "找不到该批素材") from None
 
 
+def _scene_folder(scene_id):
+    if not re.fullmatch(r"[0-9A-Za-z_-]{4,64}", scene_id):
+        raise HTTPException(404, "找不到该套 AI 自动布景素材")
+    root = SCENE_JOBS.resolve()
+    folder = (SCENE_JOBS / scene_id).resolve()
+    if folder.parent != root or not folder.is_dir():
+        raise HTTPException(404, "找不到该套 AI 自动布景素材")
+    return folder
+
+
+def _scene_style(job, scene_id):
+    plan = job.get("scene_plan") or {}
+    palette = [
+        c for c in (plan.get("palette") or ())
+        if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c)
+    ]
+    swatch = palette[0] if palette else "#8dbad4"
+    accent = next((c for c in palette[1:] if c.lower() != swatch.lower()), "#e6eef2")
+    ink = "#1f2e3d"
+    if palette:
+        darkest = min(palette, key=lambda c: sum(ImageColor.getrgb(c)))
+        if sum(ImageColor.getrgb(darkest)) < 420:
+            ink = darkest
+    product = (job.get("product_name") or plan.get("name") or "").strip()
+    headline = (plan.get("headline") or "").strip()
+    if product and headline and headline not in product:
+        name = f"{product} · {headline}"
+    else:
+        name = product or headline or scene_id
+    return {
+        "name": name[:28], "font": "Sans", "swatch": swatch, "accent": accent,
+        "ink": ink, "title": ink, "outline": _tint(swatch, .86), "is_scene": True,
+    }
+
+
+def _load_scene_kit(scene_id):
+    folder = _scene_folder(scene_id)
+    job = _load_job(folder)
+    if job.get("scene_mode") != "openai_scene" or job.get("status") != "done":
+        raise HTTPException(404, "这套 AI 自动布景素材还未完成")
+    if not (folder / "scene_background.png").is_file() or not (folder / "scene_foreground.png").is_file():
+        raise HTTPException(404, "这套 AI 自动布景素材缺少必要图层")
+    return folder, _scene_style(job, scene_id), ""
+
+
 def _load_kit(job_id, style_id):
+    if job_id == SCENE_BATCH:
+        return _load_scene_kit(style_id)
     if not re.fullmatch(r"[a-z0-9-]+", style_id):
         raise HTTPException(404, "找不到这套素材")
     job_folder = _job_folder(job_id)
@@ -506,7 +615,7 @@ def _load_kit(job_id, style_id):
         raise HTTPException(404, "这套素材还未生成")
     directions = job.get("directions") or ()
     direction = directions[index] if index < len(directions) else ""
-    return folder, style, direction
+    return folder, dict(style), direction
 
 
 def _component_overrides(requested, base_id, base_kit):
@@ -518,14 +627,32 @@ def _component_overrides(requested, base_id, base_kit):
         batch_id, kit_id = source["batch_id"], source["id"]
         if not isinstance(batch_id, str) or not isinstance(kit_id, str):
             raise HTTPException(400, "组件来源格式无效")
+        if batch_id == NONE_BATCH and kit_id == NONE_BATCH:
+            overrides[slot] = None
+            continue
         key = (batch_id, kit_id)
         try:
             if key not in kits:
                 kits[key] = _load_kit(batch_id, kit_id)
         except HTTPException:
             raise HTTPException(404, f"「{COMPONENTS[slot]}」的来源素材不可用") from None
-        if not (kits[key][0] / f"{slot}.png").is_file():
-            raise HTTPException(404, f"「{COMPONENTS[slot]}」的源文件已失效")
+        source_folder, source_style, _ = kits[key]
+        if source_style.get("is_scene"):
+            if slot not in _SCENE_COMPONENT_SLOTS:
+                raise HTTPException(400, f"AI 自动布景素材不提供「{COMPONENTS[slot]}」组件")
+            required_file = {
+                "scene_bg": source_folder / "scene_background.png",
+                "scene_fg": source_folder / "scene_foreground.png",
+                "coupon": source_folder / "stickers" / "scene_stickers.png",
+                "cards": source_folder / "stickers" / "scene_stickers.png",
+            }[slot]
+            if not required_file.is_file():
+                raise HTTPException(404, f"「{COMPONENTS[slot]}」的 AI 自动布景源文件不存在")
+        else:
+            if slot not in PLACEMENT:
+                raise HTTPException(400, f"贴片素材不提供「{COMPONENTS[slot]}」组件")
+            if not (source_folder / f"{slot}.png").is_file():
+                raise HTTPException(404, f"「{COMPONENTS[slot]}」的源文件已失效")
         overrides[slot] = kits[key]
     return overrides
 
@@ -578,6 +705,46 @@ def _library_kits(folder, job):
         }
 
 
+def _scene_library_kits():
+    if not SCENE_JOBS.is_dir():
+        return []
+    scenes = []
+    for metadata in SCENE_JOBS.glob("*/job.json"):
+        folder = metadata.parent
+        scene_id = folder.name
+        if not re.fullmatch(r"[0-9A-Za-z_-]{4,64}", scene_id):
+            continue
+        try:
+            job = _load_job(folder)
+            if job.get("scene_mode") != "openai_scene" or job.get("status") != "done":
+                continue
+            if not (folder / "scene_background.png").is_file() or not (folder / "scene_foreground.png").is_file():
+                continue
+            has_stickers = (folder / "stickers" / "scene_stickers.png").is_file()
+            decorated = folder / "stickers" / "scene_decorated.png"
+            preview_rel = "stickers/scene_decorated.png" if decorated.is_file() else "scene_preview.png"
+            if not (folder / preview_rel).is_file():
+                preview_rel = "scene_background.png"
+            style = _scene_style(job, scene_id)
+            results = job.get("results") or []
+            style_label = results[0].get("style_label", "") if results and isinstance(results[0], dict) else ""
+            available_slots = ["scene_bg", "scene_fg"] + (["coupon", "cards"] if has_stickers else [])
+            scenes.append({
+                "id": scene_id, "batch_id": SCENE_BATCH, "name": style["name"],
+                "source": SCENE_BATCH, "provider": job.get("image_provider") or "openai",
+                "style_label": style_label,
+                "created": job.get("created"), "status": "done",
+                "swatch": style["swatch"], "gradient": _gradient_colors(style),
+                "preview": f"/out/jobs/{scene_id}/{preview_rel}",
+                "background_url": f"/out/jobs/{scene_id}/scene_background.png",
+                "available_slots": available_slots,
+            })
+        except (HTTPException, OSError, ValueError, KeyError, TypeError):
+            log.warning("Skipped unreadable AI scene library job %s", scene_id)
+    scenes.sort(key=lambda item: item["created"] or 0, reverse=True)
+    return scenes
+
+
 @router.get("/api/sticker-studio/library")
 def library():
     builtins = _install_builtins()
@@ -593,7 +760,10 @@ def library():
         except (HTTPException, OSError, ValueError, KeyError, TypeError):
             log.warning("Skipped unreadable sticker library batch %s", folder.name)
     generated.sort(key=lambda kit: kit["created"] or 0, reverse=True)
-    return {"kits": generated + list(_library_kits(builtins, _load_job(builtins)))}
+    return {
+        "kits": generated + list(_library_kits(builtins, _load_job(builtins))),
+        "scenes": _scene_library_kits(),
+    }
 
 
 @router.post("/api/sticker-studio/jobs", status_code=202)
@@ -675,6 +845,7 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
         for key, value in copy.items()
     }
     overrides = _component_overrides(component_sources, (job_id, style_id), (folder, style, direction))
+    base_kit = (folder, style, direction)
     overlay, layers = _render(folder, style, copy, typography=typography, direction=direction,
                               copy_directions=copy_directions, component_overrides=overrides)
     if format == "preview":
@@ -684,8 +855,13 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
         return Response(_png(overlay), media_type="image/png", headers={
             "Content-Disposition": f'attachment; filename="{style_id}-overlay.png"',
         })
-    gradient = _gradient(style, overlay.size)
-    composite = gradient.copy()
+    bg_source = _resolve_slot("scene_bg", base_kit, overrides)
+    if bg_source is not None:
+        with Image.open(bg_source[0] / "scene_background.png") as bg_img:
+            backdrop = ImageOps.fit(bg_img.convert("RGB"), overlay.size, Image.Resampling.LANCZOS)
+    else:
+        backdrop = _gradient(style, overlay.size)
+    composite = backdrop.copy()
     composite.paste(overlay, mask=overlay.getchannel("A"))
     if format == "gradient":
         return Response(_png(composite), media_type="image/png", headers={
@@ -695,11 +871,14 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
     with ZipFile(data, "w") as archive:
         for slot, plate in layers.items():
             archive.writestr(f"components/{slot}.png", _png(plate))
-            source_folder = overrides[slot][0] if slot in overrides else folder
-            archive.write(source_folder / f"{slot}.png", f"blank-components/{slot}.png")
+            resolved = _resolve_slot(slot, base_kit, overrides)
+            if resolved and not resolved[1].get("is_scene") and (resolved[0] / f"{slot}.png").is_file():
+                archive.write(resolved[0] / f"{slot}.png", f"blank-components/{slot}.png")
+            else:
+                archive.writestr(f"blank-components/{slot}.png", _png(plate))
         archive.writestr("overlay.png", _png(overlay))
         archive.writestr("white-preview.png", _png(_white(overlay)))
-        archive.writestr("gradient-background.png", _png(gradient))
+        archive.writestr("gradient-background.png", _png(backdrop))
         archive.writestr("gradient-preview.png", _png(composite))
     return Response(data.getvalue(), media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="{style_id}-sticker-kit.zip"',

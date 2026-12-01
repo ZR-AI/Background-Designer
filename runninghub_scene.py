@@ -5,12 +5,13 @@ from io import BytesIO
 import json
 from math import gcd
 from pathlib import Path
+import re
 import shutil
 from tempfile import TemporaryDirectory
 
 import cv2
 import numpy as np
-from PIL import Image, ImageColor, ImageOps
+from PIL import Image, ImageColor, ImageDraw, ImageOps
 import requests
 
 import live_materials
@@ -28,19 +29,47 @@ _SCREENS = ("#00FF00", "#FF00FF", "#0000FF")
 
 
 def ready():
-    return bool((rh_h3.API_KEY or "").strip())
+    return bool(rh_h3.all_keys())
 
 
 def has_planner():
     return bool(vision._key())
 
 
+def _unwrap_plan(result, fields):
+    if not isinstance(result, dict):
+        return result
+    cleaned = dict(result)
+    for key, spec in fields.items():
+        if key not in cleaned or not isinstance(spec, dict):
+            continue
+        expected = spec.get("type")
+        val = cleaned[key]
+        if expected == "string" and isinstance(val, dict):
+            for candidate in ("value", "text", "description", "type"):
+                if isinstance(val.get(candidate), str) and val[candidate].strip():
+                    cleaned[key] = val[candidate]
+                    break
+            else:
+                parts = [v.strip() for v in val.values() if isinstance(v, str) and v.strip()]
+                if parts:
+                    cleaned[key] = "；".join(parts)
+        elif expected == "number" and isinstance(val, dict):
+            for candidate in ("value", "type"):
+                if isinstance(val.get(candidate), (int, float)) and not isinstance(val.get(candidate), bool):
+                    cleaned[key] = val[candidate]
+                    break
+    return cleaned
+
+
 def plan(content, instructions, fields):
     try:
-        return live_materials._deepseek_json(
-            content, f"{instructions}\n只输出一个 JSON 对象，字段定义如下："
+        result = live_materials._deepseek_json(
+            content, f"{instructions}\n只输出一个扁平 JSON 对象，每个字段直接填写实际值，"
+            f"不要套用 {{\"type\": ...}} 等 schema 包装。字段定义如下："
             f"{json.dumps(fields, ensure_ascii=False)}",
         )
+        return _unwrap_plan(result, fields)
     except (requests.RequestException, TypeError, KeyError, IndexError, ValueError, RuntimeError):
         raise OpenAISceneError("DeepSeek 设计方案失败，请检查密钥、模型权限或服务状态。") from None
 
@@ -56,31 +85,78 @@ def plan_image(raw, media_type, *, instructions, prompt, schema_name, fields, ad
 
 def _screen(references, palette):
     samples = [ImageColor.getrgb(color) for color in palette]
+    chunks = []
+    if samples:
+        chunks.append(np.array(samples, dtype=np.uint8).reshape(-1, 3))
     for data, _ in references:
         with Image.open(BytesIO(data)) as source:
             preview = source.convert("RGB")
-        preview.thumbnail((48, 48))
-        samples.extend(np.asarray(preview).reshape(-1, 3).tolist())
-    if not samples:
+        preview.thumbnail((64, 64), Image.Resampling.LANCZOS)
+        chunks.append(np.asarray(preview, dtype=np.uint8).reshape(-1, 3))
+    if not chunks:
         return _SCREENS[0]
-    pixels = np.array(samples, dtype=np.float32)
-    return min(_SCREENS, key=lambda color: np.count_nonzero(
-        np.linalg.norm(pixels - ImageColor.getrgb(color), axis=1) < 105,
-    ))
+    rgb = np.concatenate(chunks, axis=0)
+    hsv = cv2.cvtColor(rgb.reshape(1, -1, 3), cv2.COLOR_RGB2HSV)
+    return min(_SCREENS, key=lambda color: np.count_nonzero(_chroma_masks(hsv, color)[1]))
 
 
-def _transparent(image, color):
-    alpha = image.getchannel("A")
-    if alpha.histogram()[0] >= alpha.width * alpha.height * .05 and alpha.getextrema()[1] > 144:
+def _despill(rgba, color):
+    """Suppress chroma screen tint on the narrow edge ring next to keyed-out pixels."""
+    alpha = rgba[..., 3]
+    edge = (alpha > 0) & (cv2.distanceTransform((alpha > 0).astype(np.uint8), cv2.DIST_L2, 3) <= 4)
+    if not edge.any():
+        return rgba
+    r = rgba[..., 0].astype(np.int16)
+    g = rgba[..., 1].astype(np.int16)
+    b = rgba[..., 2].astype(np.int16)
+    if color == "#00FF00":
+        g = np.where(edge, np.minimum(g, np.maximum(r, b)), g)
+    elif color == "#0000FF":
+        b = np.where(edge, np.minimum(b, np.maximum(r, g)), b)
+    elif color == "#FF00FF":
+        excess = np.maximum(0, np.minimum(r, b) - g)
+        r = np.where(edge, r - excess, r)
+        b = np.where(edge, b - excess, b)
+    out = rgba.copy()
+    out[..., 0] = np.clip(r, 0, 255).astype(np.uint8)
+    out[..., 1] = np.clip(g, 0, 255).astype(np.uint8)
+    out[..., 2] = np.clip(b, 0, 255).astype(np.uint8)
+    return out
+
+
+def _transparent(image, color, *, allow_bottom_touch=False):
+    rgba = np.array(image.convert("RGBA"), dtype=np.uint8)
+    alpha = rgba[..., 3]
+    if (alpha == 0).mean() >= .05 and alpha.max() > 144:
         return image
-    pixels = np.asarray(image.convert("RGB"), dtype=np.float32)
-    border = np.concatenate((pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]))
-    distances = np.linalg.norm(border - ImageColor.getrgb(color), axis=1)
-    border_center = np.median(border, axis=0)
-    stable = np.linalg.norm(border - border_center, axis=1)
-    if (distances < 100).mean() < .82 or np.median(stable) > 24:
+    hsv = cv2.cvtColor(rgba, cv2.COLOR_RGB2HSV)
+    core, fringe, shadow = _chroma_masks(hsv, color)
+    margins = (core[0], core[:, 0], core[:, -1]) if allow_bottom_touch else (core[0], core[-1], core[:, 0], core[:, -1])
+    min_mean = .65 if allow_bottom_touch else .67
+    min_edge = .35 if allow_bottom_touch else .38
+    if np.concatenate(margins).mean() < min_mean or any(edge.mean() < min_edge for edge in margins):
         raise OpenAISceneError("RunningHub 结果没有可抠出的均匀色幕，请尝试重新生成。")
-    return matte.remove_plain_bg(image, tol=38, crop=False)
+    # Raise the saturation floor dynamically from the actual border screen so
+    # glossy white/light surfaces reflecting a faint screen tint are never eaten.
+    border_sat_slices = (hsv[0, :, 1], hsv[:, 0, 1], hsv[:, -1, 1]) if allow_bottom_touch else (
+        hsv[0, :, 1], hsv[-1, :, 1], hsv[:, 0, 1], hsv[:, -1, 1]
+    )
+    border_core_sat = np.concatenate([s[m] for s, m in zip(border_sat_slices, margins)])
+    if len(border_core_sat):
+        sat_floor = max(90, min(122, int(np.median(border_core_sat) * .60)))
+        core = core & (hsv[..., 1] >= sat_floor)
+    # Key from saturated core chroma only so faint screen-tinted reflections on
+    # white surfaces never flood into the subject. Then trim the narrow fringe
+    # and dark cast shadow ring immediately adjacent to core chroma pixels.
+    radius = min(30, max(6, round(max(image.size) * .02)))
+    distance_to_key = cv2.distanceTransform((~core).astype(np.uint8), cv2.DIST_L2, 3)
+    bg_mask = core | ((distance_to_key <= 4) & fringe) | ((distance_to_key <= radius) & shadow)
+    alpha[bg_mask] = 0
+    if (alpha > 128).mean() < .02:
+        raise OpenAISceneError("RunningHub 结果抠图后主体缺失，请尝试重新生成。")
+    rgba[..., 3] = alpha
+    rgba = _despill(rgba, color)
+    return Image.fromarray(rgba)
 
 
 def _chroma_masks(hsv, color):
@@ -168,45 +244,118 @@ def _execute(prompt, size, references, *, diagnostic_path=None):
         with TemporaryDirectory(prefix="seedream-") as temporary:
             folder = Path(temporary)
             output = folder / "result.png"
-            if references:
-                upload = rh_published.ComfyWorkflowClient(rh_h3.API_KEY).upload_media
-                files = []
-                for index, (data, mime) in enumerate(references, 1):
-                    suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[mime]
-                    path = folder / f"reference_{index:02d}{suffix}"
-                    path.write_bytes(data)
-                    files.append(upload(str(path))["fileName"])
-                # The AI app ships with example images in its first two slots.
-                values = [(node, "image", files[i] if i < len(files) else "None")
-                          for i, node in enumerate(_IMAGE_NODES)]
-                values.extend(("1", name, value) for name, value in (
-                    ("prompt", prompt), ("width", width), ("height", height),
-                    ("resolution", "2K"), ("outputFormat", "png"), ("watermark", "false"),
-                ))
-                app_id = IMAGE_APP
-            else:
-                divisor = gcd(width, height)
-                values = [("397", "resolution", "2K"), ("416", "text", prompt),
-                          ("409", "text", f"比例：{width // divisor}:{height // divisor}")]
-                app_id = TEXT_APP
-            rh_published.run_app(app_id, values, str(output), timeout=240, queue_wait=60)
+            saved_refs = []
+            for index, (data, mime) in enumerate(references, 1):
+                suffix = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[mime]
+                path = folder / f"reference_{index:02d}{suffix}"
+                path.write_bytes(data)
+                saved_refs.append(str(path))
+
+            def _run_with_key(key):
+                if saved_refs:
+                    upload = rh_published.ComfyWorkflowClient(key).upload_media
+                    files = [upload(path)["fileName"] for path in saved_refs]
+                    # The AI app ships with example images in its first two slots.
+                    values = [(node, "image", files[i] if i < len(files) else "None")
+                              for i, node in enumerate(_IMAGE_NODES)]
+                    values.extend(("1", name, value) for name, value in (
+                        ("prompt", prompt), ("width", width), ("height", height),
+                        ("resolution", "2K"), ("outputFormat", "png"), ("watermark", "false"),
+                    ))
+                    app_id = IMAGE_APP
+                else:
+                    divisor = gcd(width, height)
+                    values = [("397", "resolution", "2K"), ("416", "text", prompt),
+                              ("409", "text", f"比例：{width // divisor}:{height // divisor}")]
+                    app_id = TEXT_APP
+                rh_published.run_app(app_id, values, str(output), timeout=240, queue_wait=0, api_key=key)
+
+            rh_h3.with_failover(_run_with_key, queue_wait=60)
             with Image.open(output) as source:
                 image = source.convert("RGBA")
             if diagnostic_path is not None:
-                shutil.copyfile(output, diagnostic_path)
+                dest = Path(diagnostic_path)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(output, dest)
     except (requests.RequestException, OSError, RuntimeError, ValueError, KeyError) as error:
-        detail = str(error).replace(rh_h3.API_KEY, "[已隐藏]") if isinstance(error, RuntimeError) else ""
+        detail = rh_h3.redact_keys(error) if isinstance(error, RuntimeError) else ""
         raise OpenAISceneError(f"RunningHub 生图失败。{detail[:200]}") from None
     return image
 
 
-def render(prompt, size, *, references=(), cutout=False, palette=()):
-    color = _screen(references, palette) if cutout else None
-    if color:
-        prompt += (
-            f"\n本次输出使用色幕抠图。覆盖上面关于透明画布的描述：主体以外全部填纯色 {color}，"
-            "该纯色贯穿画面的四边、角落和各个主体之间的空白，均匀无光影、无渐变、无棋盘格。"
-            "主体保持原配色，外侧不要阴影、假透明图案或色幕反光。"
+def _chroma_prompt(prompt, color, *, kind=None):
+    cleaned = prompt
+    for old, new in (
+        ("所有物体之外为真正的透明区域（alpha=0）", f"所有物体之外全部填充均匀纯色幕 {color}"),
+        ("所有物体之外为真正的透明区域(alpha=0)", f"所有物体之外全部填充均匀纯色幕 {color}"),
+        ("贴片之外为真正透明 alpha=0", f"贴片之外全部填充均匀纯色幕 {color}"),
+        ("正方形透明素材图", f"正方形纯色幕（{color}）素材图"),
+        ("宽透明间隔", f"宽纯色幕（{color}）间隔"),
+        ("独立透明前景", "独立纯色幕前景"),
+        ("透明前景", "纯色幕前景"),
+    ):
+        cleaned = cleaned.replace(old, new)
+    cleaned = re.sub(r"无实色底[、，,]?|[、，,]无实色底", "", cleaned)
+    if kind == "stickers":
+        return (
+            f"【色幕与排版硬性要求】第 1 张参考图是 2×2 窄长竖牌几何模板，背景为纯色幕 {color}；"
+            "第 2 张参考图仅用于提取直播海报的配色、材质和光感，严禁复制海报背景、文字、人物或场景。"
+            "严格保持第 1 张参考图中四块竖牌的位置、约 1:2 的窄长竖版比例和相互分离的间距，"
+            "只重绘四块竖牌内部的边框造型、立体装饰、材质和颜色。每块牌面中心保留平整、连续、无文字的浅色或高对比文字区。"
+            f"画布四边、四个角落、中央十字间隔及四块竖牌之外必须原样保留完全平整的单一纯色 {color}，"
+            "不要光影、渐变、投影、棋盘格、散落配件或色幕反光。\n"
+            + cleaned
         )
-    image = _execute(prompt, size, references)
-    return _transparent(image, color) if color else image
+    return (
+        f"【色幕抠图硬性要求】画布主体以外的全部背景必须为完全平整、单一均匀的纯色幕 {color}，"
+        "一路铺满画布四边和四个角落，无渐变、无暗角、无舞台地面、无投影落到色幕上、无棋盘格。"
+        "最后一张背景参考图仅用于匹配展台与商品的配色、圆润造型和主光方向，严禁把参考图的渐变背景、标题或边缘装饰画进本图。"
+        f"整组展台与商品完整居中偏下，四周留出充足的 {color} 纯色边距，不顶到画布左右边缘；商品与展台表面保持原本配色，不受 {color} 反光污染。\n"
+        + cleaned
+    )
+
+
+def _quad_sticker_guide(size, color):
+    """Build a 2x2 vertical-plaque geometric reference sheet on a solid chroma screen."""
+    width, height = size
+    canvas = Image.new("RGB", (width, height), color)
+    draw = ImageDraw.Draw(canvas)
+    plate_w = round(width * .19)
+    plate_h = round(height * .37)
+    radius = max(12, round(plate_w * .16))
+    border = max(3, round(plate_w * .025))
+    for cx in (width // 4, width * 3 // 4):
+        for cy in (height // 4, height * 3 // 4):
+            box = (cx - plate_w // 2, cy - plate_h // 2, cx + plate_w // 2, cy + plate_h // 2)
+            draw.rounded_rectangle(box, radius=radius, fill="#e8e8e8", outline="#9e9e9e", width=border)
+    with BytesIO() as buffer:
+        canvas.save(buffer, "PNG")
+        return buffer.getvalue(), "image/png"
+
+
+def render(prompt, size, *, references=(), cutout=False, palette=(), diagnostic_path=None, kind=None, retries=1):
+    color = _screen(references, palette) if cutout else None
+    render_size = (1536, 1024) if (cutout and kind == "foreground" and size[1] > size[0]) else size
+    render_refs = list(references)
+    if color and kind == "stickers":
+        render_refs = [_quad_sticker_guide(render_size, color), *render_refs]
+    final_prompt = _chroma_prompt(prompt, color, kind=kind) if color else prompt
+    if diagnostic_path is not None:
+        diag = Path(diagnostic_path)
+        diag.parent.mkdir(parents=True, exist_ok=True)
+        diag.with_name(f"{diag.stem}_prompt.txt").write_text(final_prompt, encoding="utf-8")
+    attempts = (1 + max(0, int(retries))) if color else 1
+    last_error = None
+    for attempt in range(1, attempts + 1):
+        attempt_diag = None
+        if diagnostic_path is not None:
+            diag = Path(diagnostic_path)
+            attempt_diag = diag if attempt == 1 else diag.with_name(f"{diag.stem}_retry{attempt}{diag.suffix}")
+        image = _execute(final_prompt, render_size, render_refs, diagnostic_path=attempt_diag)
+        if not color:
+            return image
+        try:
+            return _transparent(image, color, allow_bottom_touch=(kind == "foreground"))
+        except OpenAISceneError as error:
+            last_error = error
+    raise last_error

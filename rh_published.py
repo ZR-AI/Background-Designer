@@ -15,25 +15,31 @@ BASE = "https://www.runninghub.cn/task/openapi"
 
 
 def app_nodes(app_id):
-    try:
-        response = requests.get(
-            "https://www.runninghub.cn/api/webapp/apiCallDemo",
-            params={"apiKey": rh_h3.API_KEY, "webappId": app_id}, timeout=30,
-        )
-        response.raise_for_status()
-        result = response.json()
-    except (requests.RequestException, ValueError):
-        # 请求地址含 API Key，不拼入任务错误。
-        raise RuntimeError(f"无法读取 RunningHub 应用 {app_id} 的节点信息") from None
-    nodes = (result.get("data") or {}).get("nodeInfoList")
-    if result.get("code") != 0 or not nodes:
-        raise RuntimeError(f"RunningHub 应用 {app_id} 未返回可配置节点")
-    return nodes
+    def _fetch(key):
+        try:
+            response = requests.get(
+                "https://www.runninghub.cn/api/webapp/apiCallDemo",
+                params={"apiKey": key, "webappId": app_id}, timeout=30,
+            )
+            response.raise_for_status()
+            result = response.json()
+        except requests.HTTPError as error:
+            if rh_h3.is_key_unavailable_error(error):
+                raise
+            raise RuntimeError(f"无法读取 RunningHub 应用 {app_id} 的节点信息") from None
+        except (requests.RequestException, ValueError):
+            # 请求地址含 API Key，不拼入任务错误。
+            raise RuntimeError(f"无法读取 RunningHub 应用 {app_id} 的节点信息") from None
+        nodes = (result.get("data") or {}).get("nodeInfoList")
+        if result.get("code") != 0 or not nodes:
+            message = result.get("msg") or "未返回可配置节点"
+            raise RuntimeError(f"RunningHub 应用 {app_id} 节点读取失败：{message}")
+        return nodes
+
+    return rh_h3.with_failover(_fetch)
 
 
-def run_app(app_id, node_values, out_path, timeout=900, *, queue_wait=None):
-    """调用指定 AI 应用，并保存第一张输出图片。"""
-    key = rh_h3.API_KEY
+def _submit_app(app_id, node_values, key):
     payload = {
         "apiKey": key, "webappId": int(app_id),
         "nodeInfoList": [
@@ -41,21 +47,38 @@ def run_app(app_id, node_values, out_path, timeout=900, *, queue_wait=None):
             for node, field, value in node_values
         ],
     }
-    deadline = time.monotonic() + (rh_h3.QUEUE_MAX_WAIT if queue_wait is None else queue_wait)
-    while True:
-        response = requests.post(
-            f"{BASE}/ai-app/run", headers={"Authorization": f"Bearer {key}"},
-            json=payload, timeout=60,
-        )
-        response.raise_for_status()
-        result = response.json()
-        task_id = (result.get("data") or {}).get("taskId")
-        if task_id:
-            break
-        message = result.get("msg") or "未返回任务 ID"
-        if "TASK_QUEUE_MAXED" not in message or time.monotonic() >= deadline:
-            raise RuntimeError(f"RunningHub 应用 {app_id} 提交失败：{message}")
-        time.sleep(10)
+    response = requests.post(
+        f"{BASE}/ai-app/run", headers={"Authorization": f"Bearer {key}"},
+        json=payload, timeout=60,
+    )
+    response.raise_for_status()
+    result = response.json()
+    task_id = (result.get("data") or {}).get("taskId")
+    if task_id:
+        return task_id
+    message = result.get("msg") or "未返回任务 ID"
+    raise RuntimeError(f"RunningHub 应用 {app_id} 提交失败：{message}")
+
+
+def run_app(app_id, node_values, out_path, timeout=900, *, queue_wait=None, api_key=None):
+    """调用指定 AI 应用，并保存第一张输出图片。支持多 Key 自动切换。"""
+    wait = rh_h3.QUEUE_MAX_WAIT if queue_wait is None else queue_wait
+    if api_key is not None:
+        key = api_key
+        deadline = time.monotonic() + max(0, wait)
+        while True:
+            try:
+                task_id = _submit_app(app_id, node_values, key)
+                break
+            except RuntimeError as error:
+                if "TASK_QUEUE_MAXED" not in str(error) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(10)
+    else:
+        def _submit(candidate):
+            return candidate, _submit_app(app_id, node_values, candidate)
+
+        key, task_id = rh_h3.with_failover(_submit, queue_wait=wait)
 
     outcome = ComfyWorkflowClient(key).poll_task(task_id, max_wait=timeout)
     if outcome["status"] != "SUCCESS":
@@ -76,7 +99,6 @@ def run_app(app_id, node_values, out_path, timeout=900, *, queue_wait=None):
 
 def run_published(workflow_id, node_values, api_key=None, timeout=600, verbose=True):
     """workflow_id: 平台工作流 ID（数字）；node_values: {"节点ID:字段名": 值} 或 [(nodeId,fieldName,fieldValue)]"""
-    key = api_key or rh_h3.API_KEY
     if isinstance(node_values, dict):
         items = []
         for k, v in node_values.items():
@@ -84,12 +106,20 @@ def run_published(workflow_id, node_values, api_key=None, timeout=600, verbose=T
             items.append({"nodeId": node_id, "fieldName": field, "fieldValue": v})
     else:
         items = [{"nodeId": n, "fieldName": f, "fieldValue": v} for n, f, v in node_values]
-    payload = {"apiKey": key, "workflowId": str(workflow_id), "nodeInfoList": items}
-    r = requests.post(f"{BASE}/create", json=payload, timeout=60)
-    data = r.json()
-    if data.get("code") != 0:
-        raise RuntimeError(f"提交失败: {data.get('msg')} | {str(data)[:200]}")
-    tid = data["data"]["taskId"]
+
+    def _create(candidate):
+        payload = {"apiKey": candidate, "workflowId": str(workflow_id), "nodeInfoList": items}
+        r = requests.post(f"{BASE}/create", json=payload, timeout=60)
+        r.raise_for_status()
+        data = r.json()
+        if data.get("code") != 0:
+            raise RuntimeError(f"提交失败: {data.get('msg')} | {str(data)[:200]}")
+        return candidate, data["data"]["taskId"]
+
+    if api_key:
+        key, tid = _create(api_key)
+    else:
+        key, tid = rh_h3.with_failover(_create, queue_wait=rh_h3.QUEUE_MAX_WAIT)
     if verbose:
         print("taskId", tid, flush=True)
     deadline = time.time() + timeout

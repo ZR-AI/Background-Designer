@@ -66,15 +66,32 @@ def _openai_scene_ready():
 
 
 def points():
-    try:
-        r = requests.post("https://www.runninghub.cn/uc/openapi/accountStatus",
-                          headers={"Authorization": "Bearer " + rh_h3.API_KEY,
-                                   "Content-Type": "application/json"},
-                          json={"apikey": rh_h3.API_KEY}, timeout=15)
-        d = r.json().get("data", {})
-        return {"remainPoint": d.get("remainPoint"), "remainMoney": d.get("remainMoney")}
-    except Exception:
-        return {}
+    keys = rh_h3.candidate_keys()
+    all_keys = rh_h3.all_keys()
+    for key in keys:
+        try:
+            r = requests.post("https://www.runninghub.cn/uc/openapi/accountStatus",
+                              headers={"Authorization": "Bearer " + key,
+                                       "Content-Type": "application/json"},
+                              json={"apikey": key}, timeout=15)
+            r.raise_for_status()
+            body = r.json()
+            if body.get("code") != 0 or not isinstance(body.get("data"), dict):
+                rh_h3.mark_key_unavailable(key, body.get("msg") or "accountStatus failed")
+                continue
+            d = body["data"]
+            return {
+                "remainPoint": d.get("remainPoint"),
+                "remainMoney": d.get("remainMoney"),
+                "currentTaskCounts": d.get("currentTaskCounts"),
+                "keyCount": len(all_keys),
+                "activeKeyIndex": (all_keys.index(key) + 1) if key in all_keys else 1,
+            }
+        except Exception as error:
+            if rh_h3.is_key_unavailable_error(error):
+                rh_h3.mark_key_unavailable(key, error)
+            continue
+    return {}
 
 
 # ------------------------------------------------------------------ 商品
@@ -618,10 +635,7 @@ def _pick_arches(n):
 def _background_error(error):
     if isinstance(error, requests.exceptions.InvalidHeader):
         return "RunningHub 请求头格式无效，请检查 API 密钥配置"
-    message = str(error)
-    key = (rh_h3.API_KEY or "").strip()
-    if key:
-        message = message.replace(key, "[已隐藏]")
+    message = rh_h3.redact_keys(error)
     return message[:200] or "布景生成失败"
 
 
@@ -683,9 +697,16 @@ def _run_openai_scene(job_id, pid):
         job.update(product_name=plan["name"], scene_plan=plan)
         with TemporaryDirectory(prefix=".openai-scene-", dir=OUT) as temp:
             staging = Path(temp) / "assets"
-            paths = openai_scene.generate_layers(
-                sources, plan, staging, (width, height), progress=progress, renderer=renderer,
-            )
+            staging_diag = (staging / "diagnostics") if use_runninghub else None
+            try:
+                paths = openai_scene.generate_layers(
+                    sources, plan, staging, (width, height), progress=progress,
+                    renderer=renderer, diagnostic_dir=staging_diag,
+                )
+            except Exception:
+                if staging_diag and staging_diag.is_dir():
+                    shutil.copytree(staging_diag, folder / "diagnostics", dirs_exist_ok=True)
+                raise
             with LOCK:
                 check_cancelled()
                 staging.replace(folder)
@@ -710,7 +731,10 @@ def _run_openai_scene(job_id, pid):
                     job["sticker_plan"] = sticker_plan
                     output = Path(temp) / "stickers"
                     openai_scene_stickers.generate(
-                        background, folder / paths["preview"].name, sticker_plan, output, renderer=renderer,
+                        background, folder / paths["preview"].name, sticker_plan, output,
+                        renderer=renderer,
+                        diagnostic_dir=(folder / "diagnostics") if use_runninghub else None,
+                        palette=plan.get("palette") or (),
                     )
                     sticker_output = output
                 except Cancelled:

@@ -140,11 +140,17 @@ def _label_plate(plate, text, size, font_face):
     return sticker
 
 
-def generate(background_path, preview_path, plan, output_dir, *, renderer=None):
+def generate(background_path, preview_path, plan, output_dir, *, renderer=None, diagnostic_dir=None, palette=()):
     """Render exact slogans and return the decorated version of the clean preview."""
     reference = (_background_reference(background_path), "image/jpeg")
+    diag = Path(diagnostic_dir) if diagnostic_dir is not None else None
     if renderer:
-        sheet = renderer(plan["prompt"], (1024, 1024), references=[reference], cutout=True)
+        sheet = openai_scene._call_renderer(
+            renderer, plan["prompt"], (1024, 1024), references=[reference],
+            cutout=True, palette=palette,
+            diagnostic_path=(diag / "stickers_raw.png") if diag else None,
+            kind="stickers",
+        )
     else:
         response = openai_scene._request("/images/edits", 240, data={
             "model": os.environ.get("OPENAI_SCENE_IMAGE_MODEL") or openai_scene.DEFAULT_IMAGE_MODEL,

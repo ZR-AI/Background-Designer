@@ -185,8 +185,6 @@ def design_composite(plan, background, foreground):
 
 
 def generate_composite(prompt, background, foreground, path):
-    client = ComfyWorkflowClient(rh_h3.API_KEY)
-    bg = client.upload_media(str(background))["fileName"]
     with TemporaryDirectory(dir=path.parent) as work:
         # LoadImage 将 alpha 放到单独的蒙版端口。为模型提供中性衬底，避免透明区的色幕进入参考。
         reference = Path(work) / "reference.png"
@@ -194,10 +192,16 @@ def generate_composite(prompt, background, foreground, path):
             prepared = Image.new("RGBA", source.size, "white")
             prepared.alpha_composite(source.convert("RGBA"))
             prepared.convert("RGB").save(reference)
-        fg = client.upload_media(str(reference))["fileName"]
-    return rh_published.run_app(COMPOSITE_APP, [
-        ("10", "image", bg), ("22", "image", fg), ("28", "image", bg), ("8", "text", prompt),
-    ], path)
+
+        def _run_with_key(key):
+            client = ComfyWorkflowClient(key)
+            bg = client.upload_media(str(background))["fileName"]
+            fg = client.upload_media(str(reference))["fileName"]
+            return rh_published.run_app(COMPOSITE_APP, [
+                ("10", "image", bg), ("22", "image", fg), ("28", "image", bg), ("8", "text", prompt),
+            ], path, queue_wait=0, api_key=key)
+
+        return rh_h3.with_failover(_run_with_key, queue_wait=rh_h3.QUEUE_MAX_WAIT)
 
 
 def design_custom_sticker(background, composite, copy_lines):
