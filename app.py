@@ -31,6 +31,7 @@ import live_materials
 import layered_materials
 import openai_scene
 import openai_scene_stickers
+import runninghub_scene
 import sticker_studio
 import rh_h3
 import ocr
@@ -540,6 +541,8 @@ async def meta():
         "styles": [{"id": k, "label": v[0]} for k, v in analyze.STYLE_PRESETS.items()],
         "model": "MiniMax H3-Image (int8) · 6 steps",
         "openai_scene_ready": _openai_scene_ready(),
+        "runninghub_image_ready": runninghub_scene.ready(),
+        "deepseek_plan_ready": runninghub_scene.has_planner(),
     }
 
 
@@ -648,8 +651,11 @@ def _run_openai_scene(job_id, pid):
     started = time.time()
     width, height = SIZES["portrait"]
     display_layout = job.get("display_layout", openai_scene.DEFAULT_DISPLAY_LAYOUT)
+    use_runninghub = job.get("image_provider") == "runninghub"
+    planner = runninghub_scene.plan_image if use_runninghub else None
+    renderer = runninghub_scene.render if use_runninghub else None
     job.update(status="running", started=started, progress=5, stage_key="bg",
-               stage="GPT 正在分析商品和设计布景")
+               stage=f"{'DeepSeek' if use_runninghub else 'GPT'} 正在分析商品和设计布景")
     steps = {
         "bg": ("bg", "生成直播背景", 25),
         "fg": ("fg", "生成透明商品前景", 55),
@@ -672,13 +678,13 @@ def _run_openai_scene(job_id, pid):
 
     try:
         check_cancelled()
-        plan = openai_scene.analyze(sources, display_layout=display_layout)
+        plan = openai_scene.analyze(sources, display_layout=display_layout, planner=planner)
         check_cancelled()
         job.update(product_name=plan["name"], scene_plan=plan)
         with TemporaryDirectory(prefix=".openai-scene-", dir=OUT) as temp:
             staging = Path(temp) / "assets"
             paths = openai_scene.generate_layers(
-                sources, plan, staging, (width, height), progress=progress,
+                sources, plan, staging, (width, height), progress=progress, renderer=renderer,
             )
             with LOCK:
                 check_cancelled()
@@ -699,12 +705,12 @@ def _run_openai_scene(job_id, pid):
                 try:
                     progress("sticker_plan")
                     background = folder / paths["background"].name
-                    sticker_plan = openai_scene_stickers.design(background)
+                    sticker_plan = openai_scene_stickers.design(background, planner=planner)
                     progress("sticker_render")
                     job["sticker_plan"] = sticker_plan
                     output = Path(temp) / "stickers"
                     openai_scene_stickers.generate(
-                        background, folder / paths["preview"].name, sticker_plan, output,
+                        background, folder / paths["preview"].name, sticker_plan, output, renderer=renderer,
                     )
                     sticker_output = output
                 except Cancelled:
@@ -1269,10 +1275,16 @@ async def generate(payload: dict):
     price = str(payload["price"]) if payload.get("price") is not None else ""
     extra_copy = ""
     if use_openai:
+        image_provider = payload.get("image_provider", "openai")
+        if image_provider not in ("openai", "runninghub"):
+            return JSONResponse({"error": "生图方式无效"}, status_code=400)
         display_layout = payload.get("display_layout", openai_scene.DEFAULT_DISPLAY_LAYOUT)
         if not isinstance(display_layout, str) or display_layout not in openai_scene.DISPLAY_LAYOUTS:
             return JSONResponse({"error": "陈列方式无效"}, status_code=400)
-        if not _openai_scene_ready():
+        if image_provider == "runninghub":
+            if not runninghub_scene.ready() or not runninghub_scene.has_planner():
+                return JSONResponse({"error": "请在服务端配置 RH_API_KEY 和 DEEPSEEK_API_KEY"}, status_code=503)
+        elif not _openai_scene_ready():
             return JSONResponse({"error": "请先在服务端设置 OPENAI_API_KEY"}, status_code=503)
         if len(product.get("paths") or [product["path"]]) > 1:
             display_layout = openai_scene.MIXED_DISPLAY_LAYOUT
@@ -1332,6 +1344,7 @@ async def generate(payload: dict):
         JOBS[job_id]["background_id"] = background_id
     if use_openai:
         JOBS[job_id]["display_layout"] = display_layout
+        JOBS[job_id]["image_provider"] = image_provider
     threading.Thread(target=_run, args=(job_id, pid, styles, host_side, count, aspect, scene_mode, arrange_mode),
                      daemon=True).start()
     return {"job_id": job_id}
@@ -1376,6 +1389,7 @@ def job_input(job_id):
             "lang": j.get("lang") or (j.get("inputs") or {}).get("lang") or "zh",
             "extra_copy": j.get("extra_copy", ""),
             "display_layout": j.get("display_layout"),
+            "image_provider": j.get("image_provider"),
             "stick": j.get("stick") if j.get("stick") is not None else (j.get("inputs") or {}).get("stick"),
             "styles": j.get("styles") or [], "count": j.get("count"),
             "aspect": j.get("aspect"), "framing": j.get("framing"),
@@ -1408,6 +1422,7 @@ async def history():
                 "aspect": j.get("aspect"),
                 "framing": j.get("framing"),
                 "scene_mode": j.get("scene_mode"),
+                "image_provider": j.get("image_provider"),
                 "created": j.get("finished") or j.get("created"),
                 "styles": j.get("styles"),
                 "cost": j.get("cost"),

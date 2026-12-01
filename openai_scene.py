@@ -217,7 +217,7 @@ def _structured_plan(content, *, instructions, schema_name, fields, task="读图
     return plan
 
 
-def analyze(product_path, display_layout=DEFAULT_DISPLAY_LAYOUT):
+def analyze(product_path, display_layout=DEFAULT_DISPLAY_LAYOUT, *, planner=None):
     """Return the product analysis and final background and foreground prompts."""
     images = _product_images(product_path)
     count = len(images)
@@ -234,7 +234,7 @@ def analyze(product_path, display_layout=DEFAULT_DISPLAY_LAYOUT):
         product_rules = "根据单张照片设计展台，陈列三件照片中的同款商品。组合装按整套计为一件。"
         fields = _SCENE_FIELDS
     layout_label, layout_rule = DISPLAY_LAYOUTS[display_layout]
-    plan = _analyze_image(
+    plan = (planner or _analyze_image)(
         *images[0],
         instructions=f"{_ANALYSIS_INSTRUCTIONS}\n{product_rules}\n本次前景选用{layout_label}。{layout_rule}",
         prompt="分析提供的商品图，设计一套竖版电商直播海报和商品展台。",
@@ -244,7 +244,7 @@ def analyze(product_path, display_layout=DEFAULT_DISPLAY_LAYOUT):
         not isinstance(plan.get(field), str) or not plan[field].strip()
         for field in _SCENE_FIELDS if field != "palette"
     ):
-        raise OpenAISceneError("OpenAI 没有返回完整的布景方案。")
+        raise OpenAISceneError("没有返回完整的布景方案。")
     palette = plan.get("palette")
     plan["palette"] = [
         color for color in palette
@@ -265,7 +265,7 @@ def analyze(product_path, display_layout=DEFAULT_DISPLAY_LAYOUT):
             )
             for item in products
         ):
-            raise OpenAISceneError("OpenAI 没有逐一识别全部商品参考图。")
+            raise OpenAISceneError("没有逐一识别全部商品参考图。")
         reference_list = "\n".join(
             f"- 参考图 {index}：{item['name']}，{item['appearance']}"
             for index, item in enumerate(products, start=1)
@@ -308,7 +308,7 @@ def _place_foreground(source, size):
     return foreground
 
 
-def generate_layers(product_path, plan, output_dir, size, progress=None):
+def generate_layers(product_path, plan, output_dir, size, progress=None, *, renderer=None):
     """Generate same-size background, transparent foreground, and preview PNGs."""
     images = _product_images(product_path)
     settings = {
@@ -319,12 +319,14 @@ def generate_layers(product_path, plan, output_dir, size, progress=None):
     }
     if progress:
         progress("bg")
-    background_response = _request("/images/generations", 240, json={
-        **settings, "background": "opaque", "prompt": plan["background_prompt"],
-    })
-    background = ImageOps.fit(
-        _generated_image(background_response).convert("RGB"), size, Image.Resampling.LANCZOS,
-    )
+    if renderer:
+        backdrop = renderer(plan["background_prompt"], size)
+    else:
+        background_response = _request("/images/generations", 240, json={
+            **settings, "background": "opaque", "prompt": plan["background_prompt"],
+        })
+        backdrop = _generated_image(background_response)
+    background = ImageOps.fit(backdrop.convert("RGB"), size, Image.Resampling.LANCZOS)
 
     if progress:
         progress("fg")
@@ -332,16 +334,24 @@ def generate_layers(product_path, plan, output_dir, size, progress=None):
     reference.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
     reference_bytes = BytesIO()
     reference.save(reference_bytes, "JPEG", quality=90)
-    extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
-    files = []
-    for index, (raw, media_type) in enumerate(images, start=1):
-        name = "product" if len(images) == 1 else f"product_{index:02d}"
-        files.append(("image[]", (f"{name}{extensions[media_type]}", raw, media_type)))
-    files.append(("image[]", ("background.jpg", reference_bytes.getvalue(), "image/jpeg")))
-    foreground_response = _request("/images/edits", 240, data={
-        **settings, "background": "transparent", "prompt": plan["foreground_prompt"],
-    }, files=files)
-    foreground = _place_foreground(_generated_image(foreground_response), size)
+    background_reference = (reference_bytes.getvalue(), "image/jpeg")
+    if renderer:
+        generated = renderer(
+            plan["foreground_prompt"], size, references=[*images, background_reference],
+            cutout=True, palette=plan["palette"],
+        )
+    else:
+        extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+        files = []
+        for index, (raw, media_type) in enumerate(images, start=1):
+            name = "product" if len(images) == 1 else f"product_{index:02d}"
+            files.append(("image[]", (f"{name}{extensions[media_type]}", raw, media_type)))
+        files.append(("image[]", ("background.jpg", *background_reference)))
+        foreground_response = _request("/images/edits", 240, data={
+            **settings, "background": "transparent", "prompt": plan["foreground_prompt"],
+        }, files=files)
+        generated = _generated_image(foreground_response)
+    foreground = _place_foreground(generated, size)
 
     if progress:
         progress("comp")

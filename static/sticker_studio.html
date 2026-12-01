@@ -18,7 +18,7 @@
   }
   * { box-sizing: border-box }
   body { margin: 0; color: var(--ink); background: var(--paper); }
-  button, input, select { font: inherit; }
+  button, input, select, textarea { font: inherit; }
   a { color: inherit; }
   [hidden] { display: none !important; }
   header, main { width: min(100% - 56px, 1420px); margin: auto; }
@@ -36,26 +36,41 @@
     padding: 9px 13px; cursor: pointer; }
   button:hover:not(:disabled) { border-color: var(--accent); }
   button:disabled { cursor: default; opacity: .55; }
-  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 650; }
   .primary:not(:disabled):hover { background: #313a2e; }
+  .run-options { display: flex; gap: 8px; flex-wrap: wrap; }
+  #provider { padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); }
   #run { white-space: nowrap; padding: 11px 21px; }
   .layout { display: grid; grid-template-columns: minmax(196px, 248px) minmax(300px, 1fr) minmax(240px, 306px);
     border: 1px solid var(--line); border-radius: 15px; background: var(--surface); overflow: hidden; margin-bottom: 30px; }
   .shelf, .editor { padding: 19px; }
   .shelf { border-right: 1px solid var(--line); }
   .editor { border-left: 1px solid var(--line); }
-  #kits { display: grid; gap: 10px; margin-top: 15px; }
-  .kit { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; width: 100%;
+  .library-tabs { display: flex; gap: 6px; margin-top: 12px; }
+  .library-tabs button { flex: 1; padding: 7px 5px; white-space: nowrap; font-size: 12px; }
+  .library-tabs button[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; }
+  #libraryKits { display: grid; gap: 10px; margin-top: 12px; max-height: 410px; overflow-y: auto;
+    padding: 3px; margin-inline: -3px; }
+  .kit { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%;
     padding: 8px; text-align: left; background: var(--paper); }
   .kit[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; }
   .kit b, .kit small { display: block; }
   .kit b { font-size: 13px; }
   .kit small { color: var(--muted); font-size: 11px; margin-top: 4px; line-height: 1.45; overflow-wrap: anywhere; }
-  .kit:disabled { opacity: 1; }
+  .kit b { overflow-wrap: anywhere; }
   .thumb { display: grid; align-items: center; width: 56px; aspect-ratio: 9 / 16; border-radius: 5px;
     background: var(--kit-background, linear-gradient(145deg, var(--swatch), #fcfbf8 75%)); overflow: hidden; }
   .thumb img { width: 100%; }
+  #batchStatus { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+  #kits { display: grid; gap: 5px; margin-top: 9px; }
+  .batch-kit { display: flex; gap: 8px; align-items: baseline; justify-content: space-between;
+    padding: 6px 8px; background: var(--paper); font-size: 12px; text-align: left; border-radius: 5px; }
+  .batch-kit b { overflow-wrap: anywhere; }
+  .batch-kit small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+  .batch-kit[data-status="error"] { display: grid; }
+  .batch-kit[data-status="error"] small { color: #933722; }
+  .batch-kit[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; }
   .stage { display: grid; place-items: center; align-content: start; gap: 13px; padding: 16px 20px 24px;
     background: var(--working); min-width: 0; }
   .stage-tools { align-self: start; width: 100%; display: flex; justify-content: space-between; align-items: center;
@@ -72,17 +87,35 @@
   .paper span { color: var(--muted); max-width: 72%; text-align: center; font-size: 13px; line-height: 1.6; }
   #notice, #editNotice { color: #933722; }
   .fields { display: grid; gap: 11px; border: 0; min-width: 0; margin: 15px 0 0; padding: 0; }
+  .text-mode { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    margin-top: 14px; color: var(--muted); font-size: 12px; }
+  .text-mode select { max-width: 68%; padding: 5px 7px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--paper); color: var(--ink); }
+  .component-mix { margin-top: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+  .component-mix summary { padding: 8px 10px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .component-fields { display: grid; gap: 7px; min-width: 0; margin: 0; padding: 2px 10px 10px; border: 0; }
+  .component-row { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    gap: 8px; align-items: center; color: var(--muted); font-size: 12px; }
+  .component-row select { width: 100%; min-width: 0; padding: 4px; border: 1px solid var(--line);
+    border-radius: 5px; background: var(--surface); color: var(--ink); }
   .field label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
-  .field input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px;
+  .field-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .field-heading label { margin-bottom: 0; }
+  .field-heading select { padding: 3px 5px; border: 1px solid var(--line); border-radius: 5px;
+    background: var(--paper); color: var(--ink); font-size: 12px; }
+  .field input, .field textarea { display: block; width: 100%; border: 1px solid var(--line);
+    border-radius: 6px; padding: 7px 8px;
     background: var(--paper); color: var(--ink); font-size: 14px; }
-  .field input:disabled { opacity: .60; }
+  .field textarea { resize: vertical; line-height: 1.45; }
+  .field :is(input, textarea, select):disabled { opacity: .60; }
   .actions { display: grid; gap: 8px; margin-top: 16px; }
   .actions button { font-size: 13px; }
   @media (max-width: 900px) {
     header, main { width: calc(100% - 32px); }
     .layout { grid-template-columns: minmax(258px, 1fr) minmax(220px, 300px); }
     .shelf { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--line); }
-    #kits { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #libraryKits, #kits { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    #libraryKits { max-height: 260px; }
     .paper { width: min(100%, 300px); }
   }
   @media (max-width: 575px) {
@@ -105,13 +138,29 @@
       <h1>直播间贴片素材</h1>
       <p class="hint" id="source" role="status">正在读取生成设置…</p>
     </div>
-    <button id="run" type="button" class="primary" disabled>运行生成</button>
+    <div class="run-options">
+      <select id="provider" aria-label="生图方式" disabled>
+        <option value="example">内置示例</option>
+        <option value="openai">OpenAI</option>
+        <option value="runninghub">RunningHub + DeepSeek</option>
+      </select>
+      <button id="run" type="button" class="primary" disabled>运行生成</button>
+    </div>
   </div>
   <div class="layout">
     <section class="shelf" aria-labelledby="kitsTitle">
-      <h2 id="kitsTitle">素材套装</h2>
-      <p class="hint" id="progress" role="status">每批包含三套素材</p>
-      <div id="kits"></div>
+      <h2 id="kitsTitle">素材库</h2>
+      <div class="library-tabs" role="group" aria-label="素材库分类">
+        <button type="button" data-library="generated" aria-pressed="true">生成素材</button>
+        <button type="button" data-library="example" aria-pressed="false">内置示例</button>
+      </div>
+      <div id="libraryKits"></div>
+      <p class="hint" id="libraryNotice" role="status">正在读取素材库…</p>
+      <section id="batchStatus" aria-labelledby="batchTitle" hidden>
+        <h2 id="batchTitle">本批生成</h2>
+        <p class="hint" id="progress" role="status">每批包含三套素材</p>
+        <div id="kits"></div>
+      </section>
       <p class="hint" id="notice" role="alert" hidden></p>
     </section>
     <section class="stage" aria-label="素材预览">
@@ -124,13 +173,24 @@
         </select>
       </div>
       <div id="paper" class="paper" data-backdrop="gradient">
-        <span id="empty">运行后在这里预览横幅、贴片与卡片</span>
+        <span id="empty">从素材库选择一套素材，或生成新套装</span>
         <img id="preview" alt="所选套装的直播贴片预览" hidden>
       </div>
     </section>
     <section class="editor" aria-labelledby="editorTitle">
       <h2 id="editorTitle">填写文案</h2>
-      <p class="hint">字形、颜色与描边随素材搭配。留空的组件保留空白。</p>
+      <p class="hint" id="copyHint">选择一套素材后即可填写文案。</p>
+      <div class="text-mode">
+        <label for="typography">文案样式</label>
+        <select id="typography" disabled>
+          <option value="art">随套装艺术字</option>
+          <option value="plain">简洁字</option>
+        </select>
+      </div>
+      <details class="component-mix" id="componentMix" hidden>
+        <summary>搭配组件</summary>
+        <fieldset class="component-fields" id="componentFields" aria-label="组件来源" disabled></fieldset>
+      </details>
       <fieldset class="fields" id="fields" disabled aria-label="组件文案"></fieldset>
       <div class="actions">
         <button id="downloadZip" type="button" class="primary" disabled>下载整套素材 ZIP</button>
@@ -145,10 +205,20 @@
   const $ = id => document.getElementById(id);
   const path = "/api/sticker-studio";
   const controls = ["downloadZip", "downloadGradient", "downloadOverlay"].map($);
-  const state = { job: null, selected: null, drafts: {}, renderRequest: null, renderTimer: null, previewUrl: null,
-    config: null, busy: false, downloading: false };
+  const state = { job: null, selected: null, drafts: new Map(), library: [], filter: "generated",
+    libraryStatus: "loading", libraryRequest: null, followBatch: false, renderRequest: null, renderTimer: null,
+    previewUrl: null, config: null, busy: false, downloading: false };
   const params = new URLSearchParams(location.search);
   const resume = params.get("batch");
+  const selectedKitKey = "sticker-studio-selected";
+  const typographyKey = "sticker-studio-typography";
+  const kitKey = kit => kit ? kit.batch_id + "/" + kit.id : "";
+  const sideCopyFields = () => state.config?.side_copy_fields || [];
+  const componentFields = () => state.config?.components || {};
+  const dates = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  try {
+    if (localStorage.getItem(typographyKey) === "plain") $("typography").value = "plain";
+  } catch {}
 
   async function request(url, options) {
     const response = await fetch(path + url, options);
@@ -165,13 +235,92 @@
   }
 
   function updateControls() {
-    $("run").disabled = !state.config || state.busy;
+    const provider = $("provider").value;
+    const ready = provider === "example" || state.config?.providers?.[provider];
+    $("provider").disabled = !state.config || state.busy;
+    $("run").disabled = !state.config || state.busy || !ready;
+    $("run").textContent = state.busy ? "正在运行…" : provider === "example" ? "使用内置示例"
+      : state.job?.source === provider ? "重新运行" : "运行生成";
     $("fields").disabled = !state.selected;
+    $("componentFields").disabled = !state.selected;
+    $("typography").disabled = !state.selected;
+    $("copyHint").textContent = state.selected
+      ? (sideCopyFields().length ? "文字同步到预览和导出图。侧边文案可按回车手动换行。"
+        : "输入后即时叠加到预览和导出图。留空的组件保持无字。")
+      : "选择一套素材后即可填写文案。";
     for (const button of controls) button.disabled = !state.selected || state.downloading;
   }
 
-  function saveDrafts() {
-    try { sessionStorage.setItem("sticker-studio-" + state.job.id, JSON.stringify(state.drafts)); } catch {}
+  function showProvider() {
+    const provider = $("provider").value;
+    const messages = {
+      example: "内置示例可从素材库直接选用。",
+      openai: state.config.providers?.openai ? "GPT 每次重新设计三套风格，由 OpenAI 生成空白组件。"
+        : "请在服务端配置 OPENAI_API_KEY。",
+      runninghub: state.config.providers?.runninghub ? "DeepSeek 每次重新设计三套风格，由 RunningHub 生成空白组件。"
+        : "请在服务端配置 RH_API_KEY 和 DEEPSEEK_API_KEY。",
+    };
+    $("source").textContent = messages[provider];
+    updateControls();
+  }
+
+  function batchDrafts(batch) {
+    if (!state.drafts.has(batch)) {
+      const key = "sticker-studio-" + batch;
+      let drafts = {};
+      let saved;
+      try { saved = localStorage.getItem(key); } catch {}
+      try {
+        const legacy = saved ? null : sessionStorage.getItem(key);
+        drafts = JSON.parse(saved || legacy) || {};
+        if (legacy) localStorage.setItem(key, legacy);
+      } catch {}
+      state.drafts.set(batch, drafts);
+    }
+    return state.drafts.get(batch);
+  }
+
+  function saveDrafts(batch) {
+    const key = "sticker-studio-" + batch;
+    const drafts = JSON.stringify(batchDrafts(batch));
+    try {
+      localStorage.setItem(key, drafts);
+    } catch {
+      try { sessionStorage.setItem(key, drafts); } catch {}
+    }
+  }
+
+  function kitDraft(batch, id) {
+    const drafts = batchDrafts(batch);
+    const stored = drafts[id];
+    if (stored?.copy) {
+      stored.directions ||= {};
+      stored.components ||= {};
+      return stored;
+    }
+    const draft = { copy: stored || {}, directions: {}, components: {} };
+    drafts[id] = draft;
+    return draft;
+  }
+
+  function updateDraft(section, name, value) {
+    if (!state.selected) return;
+    const { batch_id: batch, id } = state.selected;
+    const fields = kitDraft(batch, id)[section];
+    if (value === null) delete fields[name];
+    else fields[name] = value;
+    saveDrafts(batch);
+    state.renderRequest?.abort();
+    clearTimeout(state.renderTimer);
+    state.renderTimer = setTimeout(renderPreview, 220);
+  }
+
+  function lastSelected() {
+    try { return localStorage.getItem(selectedKitKey); } catch { return null; }
+  }
+
+  function writeUrl() {
+    history.replaceState(null, "", location.pathname + (params.size ? "?" + params : ""));
   }
 
   function setPreview(url, objectUrl = false) {
@@ -199,12 +348,16 @@
   }
 
   function renderPath(format) {
-    return "/jobs/" + state.job.id + "/" + state.selected + "/render?format=" + format;
+    const query = new URLSearchParams({ format, typography: $("typography").value });
+    return "/jobs/" + state.selected.batch_id + "/" + state.selected.id + "/render?" + query;
   }
 
   function payload(signal) {
+    const { copy, directions, components } = kitDraft(state.selected.batch_id, state.selected.id);
+    const data = Object.keys(componentFields()).length ? { copy, directions, components }
+      : sideCopyFields().length ? { copy, directions } : copy;
     return { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(state.drafts[state.selected] || {}), signal };
+      body: JSON.stringify(data), signal };
   }
 
   function applyGradient(element, kit) {
@@ -220,85 +373,250 @@
   function selectKit(kit) {
     state.renderRequest?.abort();
     clearTimeout(state.renderTimer);
-    state.selected = kit?.id || null;
+    state.selected = kit;
+    state.followBatch = false;
+    const key = kitKey(kit);
+    params.set("kit", key);
+    writeUrl();
+    try { localStorage.setItem(selectedKitKey, key); } catch {}
+    const filter = kit.source === "example" ? "example" : "generated";
     applyGradient($("paper"), kit);
-    setPreview(kit?.preview);
+    setPreview(kit.preview);
     message("editNotice", "");
-    const draft = state.drafts[state.selected] || {};
-    for (const input of $("fields").querySelectorAll("input")) input.value = draft[input.name] || "";
-    if (Object.values(draft).some(value => value.trim())) renderPreview();
+    const draft = kitDraft(kit.batch_id, kit.id);
+    for (const input of $("fields").querySelectorAll("input, textarea")) {
+      input.value = draft.copy[input.name] || "";
+    }
+    for (const select of $("fields").querySelectorAll("select")) {
+      select.value = draft.directions[select.dataset.field] === "vertical" ? "vertical" : "horizontal";
+    }
+    syncComponentChoices();
+    const hasMixedComponents = Object.keys(componentFields()).some(slot => draft.components[slot]);
+    if (hasMixedComponents || Object.values(draft.copy).some(value => value.trim())) renderPreview();
     updateControls();
-    for (const card of $("kits").children) card.setAttribute("aria-pressed", String(card.dataset.kit === state.selected));
+    if (state.filter !== filter) {
+      state.filter = filter;
+      renderLibrary();
+    } else {
+      markLibrarySelection();
+    }
+    for (const card of $("kits").querySelectorAll("button")) {
+      card.setAttribute("aria-pressed", String(card.dataset.kit === key));
+    }
   }
 
   function setupFields(fields) {
     for (const [name, [label, limit]] of Object.entries(fields)) {
+      const side = sideCopyFields().includes(name);
       const row = document.createElement("div");
       const title = document.createElement("label");
-      const input = document.createElement("input");
+      const input = document.createElement(side ? "textarea" : "input");
       row.className = "field";
       title.textContent = label;
       title.htmlFor = input.id = "copy-" + name;
       input.name = name;
       input.maxLength = limit;
       input.autocomplete = "off";
-      input.addEventListener("input", () => {
-        if (!state.selected) return;
-        const draft = state.drafts[state.selected] ||= {};
-        draft[name] = input.value;
-        saveDrafts();
-        state.renderRequest?.abort();
-        clearTimeout(state.renderTimer);
-        state.renderTimer = setTimeout(renderPreview, 220);
-      });
-      row.append(title, input);
+      input.addEventListener("input", () => updateDraft("copy", name, input.value));
+      if (side) {
+        const heading = document.createElement("div");
+        const direction = document.createElement("select");
+        heading.className = "field-heading";
+        direction.id = "direction-" + name;
+        direction.dataset.field = name;
+        direction.setAttribute("aria-label", label + "排版方向");
+        direction.add(new Option("横排", "horizontal"));
+        direction.add(new Option("竖排", "vertical"));
+        direction.onchange = () => updateDraft("directions", name, direction.value);
+        input.rows = 2;
+        heading.append(title, direction);
+        row.append(heading);
+      } else {
+        row.append(title);
+      }
+      row.append(input);
       $("fields").append(row);
     }
   }
+
+  function setupComponentFields(fields) {
+    const slots = Object.entries(fields);
+    $("componentMix").hidden = !slots.length;
+    for (const [slot, label] of slots) {
+      const row = document.createElement("div");
+      const title = document.createElement("label");
+      const select = document.createElement("select");
+      row.className = "component-row";
+      title.textContent = label;
+      title.htmlFor = select.id = "component-" + slot;
+      select.dataset.slot = slot;
+      select.setAttribute("aria-label", label + "来源");
+      select.onchange = () => {
+        if (!select.value) {
+          updateDraft("components", slot, null);
+          return;
+        }
+        const kit = state.library.find(item => kitKey(item) === select.value);
+        if (kit) updateDraft("components", slot, { batch_id: kit.batch_id, id: kit.id });
+      };
+      row.append(title, select);
+      $("componentFields").append(row);
+    }
+  }
+
+  function kitSourceLabel(kit) {
+    if (kit.source === "example") return "内置示例";
+    const provider = kit.source === "runninghub" ? "RunningHub" : "OpenAI";
+    return kit.created ? provider + " · " + dates.format(new Date(kit.created * 1000)) : provider;
+  }
+
+  function syncComponentChoices() {
+    const selects = $("componentFields").querySelectorAll("select");
+    if (!state.selected || !selects.length) return;
+    const baseKey = kitKey(state.selected);
+    const draft = kitDraft(state.selected.batch_id, state.selected.id);
+    const sources = state.library.filter(kit => kitKey(kit) !== baseKey);
+    const countByName = new Map();
+    for (const kit of sources) countByName.set(kit.name, (countByName.get(kit.name) || 0) + 1);
+    for (const select of selects) {
+      const options = sources.map(kit => {
+        const label = countByName.get(kit.name) > 1 ? kit.name + " · " + kitSourceLabel(kit) : kit.name;
+        return new Option(label, kitKey(kit));
+      });
+      const sourceKey = kitKey(draft.components[select.dataset.slot]);
+      if (sourceKey && sourceKey !== baseKey && !options.some(option => option.value === sourceKey)) {
+        const missing = new Option("原来源暂未列出", sourceKey);
+        missing.disabled = true;
+        options.push(missing);
+      }
+      select.replaceChildren(new Option("本套素材", ""), ...options);
+      select.value = sourceKey === baseKey ? "" : sourceKey;
+    }
+  }
+
+  function filteredLibrary() {
+    return state.library.filter(kit => (kit.source === "example" ? "example" : "generated") === state.filter);
+  }
+
+  function markLibrarySelection() {
+    for (const card of $("libraryKits").children) {
+      card.setAttribute("aria-pressed", String(card.dataset.kit === kitKey(state.selected)));
+    }
+  }
+
+  function renderLibrary() {
+    document.querySelectorAll("[data-library]").forEach(button => {
+      button.setAttribute("aria-pressed", String(button.dataset.library === state.filter));
+    });
+    const visible = filteredLibrary();
+    const list = visible.map(kit => {
+      const card = document.createElement("button");
+      const thumb = document.createElement("span");
+      const image = document.createElement("img");
+      const details = document.createElement("span");
+      const title = document.createElement("b");
+      card.type = "button";
+      card.className = "kit";
+      card.dataset.kit = kitKey(kit);
+      card.onclick = () => selectKit(kit);
+      thumb.className = "thumb";
+      thumb.style.setProperty("--swatch", kit.swatch);
+      applyGradient(thumb, kit);
+      image.src = kit.preview;
+      image.alt = "";
+      image.loading = "lazy";
+      thumb.append(image);
+      title.textContent = kit.name;
+      details.append(title);
+      if (kit.source !== "example") {
+        const label = document.createElement("small");
+        label.textContent = kitSourceLabel(kit);
+        details.append(label);
+      }
+      card.append(thumb, details);
+      return card;
+    });
+    const shelf = $("libraryKits");
+    const offset = shelf.scrollTop;
+    shelf.replaceChildren(...list);
+    shelf.scrollTop = offset;
+    markLibrarySelection();
+    message("libraryNotice", state.libraryStatus === "error" ? "素材库暂时无法读取，刷新页面可重试。"
+      : state.libraryStatus === "loading" ? "正在读取素材库…"
+      : visible.length ? "" : state.filter === "generated" ? "生成成功的套装会自动加入这里。" : "暂无内置示例。");
+  }
+
+  async function loadLibrary() {
+    state.libraryRequest?.abort();
+    const controller = new AbortController();
+    state.libraryRequest = controller;
+    try {
+      const data = await (await request("/library", { cache: "no-store", signal: controller.signal })).json();
+      if (controller.signal.aborted) return;
+      state.library = data.kits;
+      state.libraryStatus = "ready";
+    } catch {
+      if (controller.signal.aborted) return;
+      state.libraryStatus = "error";
+    }
+    renderLibrary();
+    syncComponentChoices();
+  }
+
+  function chooseFromLibrary(key) {
+    const kit = state.library.find(item => kitKey(item) === key)
+      || filteredLibrary()[0] || state.library[0];
+    if (kit) selectKit(kit);
+  }
+
+  document.querySelectorAll("[data-library]").forEach(button => {
+    button.onclick = () => {
+      state.filter = button.dataset.library;
+      renderLibrary();
+    };
+  });
 
   function updateBatch(job) {
     const before = state.job;
     state.job = job;
     state.busy = job.status === "running";
-    const ready = job.kits.filter(kit => kit.status === "done");
+    const kits = job.kits.map(kit => ({ ...kit, batch_id: job.id, source: job.source }));
+    const ready = kits.filter(kit => kit.status === "done");
+    $("batchStatus").hidden = job.source === "example";
     if (before?.status !== job.status || JSON.stringify(before?.kits) !== JSON.stringify(job.kits)) {
-      const list = job.kits.map(kit => {
-        const button = document.createElement("button");
-        const thumb = document.createElement("span");
-        const details = document.createElement("span");
+      const list = kits.map(kit => {
+        const ready = kit.status === "done";
+        const card = document.createElement(ready ? "button" : "div");
         const title = document.createElement("b");
         const caption = document.createElement("small");
-        const labels = { queued: "等待生成", running: "生成中…", done: "可填写文案", error: kit.error };
-        button.type = "button";
-        button.className = "kit";
-        button.dataset.kit = kit.id;
-        button.setAttribute("aria-pressed", String(state.selected === kit.id));
-        button.disabled = kit.status !== "done";
-        button.onclick = () => selectKit(kit);
-        thumb.className = "thumb";
-        thumb.style.setProperty("--swatch", kit.swatch);
-        applyGradient(thumb, kit);
-        if (kit.preview) {
-          const image = document.createElement("img");
-          image.src = kit.preview;
-          image.alt = "";
-          thumb.append(image);
+        const labels = { queued: "等待生成", running: "生成中…", done: "已就绪", error: kit.error };
+        card.className = "batch-kit";
+        card.dataset.status = kit.status;
+        if (ready) {
+          card.type = "button";
+          card.dataset.kit = kitKey(kit);
+          card.setAttribute("aria-pressed", String(kitKey(state.selected) === kitKey(kit)));
+          card.onclick = () => selectKit(kit);
         }
         title.textContent = kit.name;
         caption.textContent = job.status === "interrupted" && ["queued", "running"].includes(kit.status)
           ? "未完成" : labels[kit.status];
-        details.append(title, caption);
-        button.append(thumb, details);
-        return button;
+        card.append(title, caption);
+        return card;
       });
       $("kits").replaceChildren(...list);
     }
-    if (!state.selected && ready.length) selectKit(ready[0]);
-    $("progress").textContent = state.busy && job.phase === "planning" ? "GPT 正在设计本批风格…"
+    const previousReady = before?.id === job.id ? before.kits.filter(kit => kit.status === "done").length : 0;
+    if (job.source !== "example" && ready.length > previousReady) loadLibrary();
+    if (ready.length && (!state.selected || state.followBatch)) {
+      const preferred = params.get("kit") || lastSelected();
+      selectKit(ready.find(kit => kitKey(kit) === preferred) || ready[0]);
+    }
+    $("progress").textContent = state.busy && job.phase === "planning"
+      ? (job.source === "runninghub" ? "DeepSeek 正在设计本批风格…" : "GPT 正在设计本批风格…")
       : "已就绪 " + ready.length + " / " + job.kits.length + " 套";
     message("notice", job.status === "interrupted" ? "本批生成已中断。可以编辑已就绪的素材，或重新运行。" :
       job.status === "error" ? "本批生成失败，请查看每套素材的错误信息。" : "");
-    $("run").textContent = state.busy ? "正在运行…" : "重新运行";
     updateControls();
   }
 
@@ -324,32 +642,37 @@
       await new Promise(resolve => setTimeout(resolve, 1500));
     }
     state.busy = false;
-    $("run").textContent = "运行生成";
     updateControls();
   }
 
   $("run").onclick = async () => {
+    if ($("provider").value === "example") {
+      state.filter = "example";
+      const examples = filteredLibrary();
+      if (examples.length) selectKit(examples.find(kit => kitKey(kit) === lastSelected()) || examples[0]);
+      else renderLibrary();
+      return;
+    }
     state.busy = true;
     updateControls();
-    $("run").textContent = "正在运行…";
     message("notice", "");
     try {
-      const previous = state.job?.id;
-      const query = previous ? "?previous_id=" + encodeURIComponent(previous) : "";
-      const response = await request("/jobs" + query, { method: "POST" });
+      const query = new URLSearchParams({ provider: $("provider").value });
+      const previous = state.job?.id || state.selected?.batch_id;
+      if (previous) query.set("previous_id", previous);
+      const response = await request("/jobs?" + query, { method: "POST" });
       const { id } = await response.json();
       state.job = null;
-      state.drafts = {};
-      selectKit(null);
+      state.followBatch = true;
       $("kits").replaceChildren();
+      $("batchStatus").hidden = false;
       $("progress").textContent = "正在准备素材…";
       params.set("batch", id);
-      history.replaceState(null, "", location.pathname + "?" + params);
+      writeUrl();
       await poll(id);
     } catch (error) {
       message("notice", error.message);
       state.busy = false;
-      $("run").textContent = "运行生成";
       updateControls();
     }
   };
@@ -363,7 +686,7 @@
     updateControls();
     message("editNotice", "");
     const suffix = { zip: "-sticker-kit.zip", gradient: "-gradient.png", overlay: "-overlay.png" };
-    const name = state.selected + suffix[format];
+    const name = state.selected.id + suffix[format];
     try {
       const response = await request(renderPath(format), payload());
       const url = URL.createObjectURL(await response.blob());
@@ -384,20 +707,34 @@
   $("downloadZip").onclick = () => download("zip");
   $("downloadGradient").onclick = () => download("gradient");
   $("downloadOverlay").onclick = () => download("overlay");
+  $("provider").onchange = showProvider;
+  $("typography").onchange = () => {
+    try { localStorage.setItem(typographyKey, $("typography").value); } catch {}
+    clearTimeout(state.renderTimer);
+    renderPreview();
+  };
 
   (async () => {
     try {
       state.config = await (await request("/config")).json();
-      $("source").textContent = state.config.source === "openai"
-        ? "无需上传商品图。每次运行由 GPT 重新设计三套风格，再生成空白组件。"
-        : "当前为示例模式。每次运行载入同三套示例，可编辑文案并预览配套渐变。";
+      $("provider").value = state.config.source === "example" && state.config.providers?.runninghub
+        ? "runninghub" : state.config.source;
       setupFields(state.config.fields);
-      if (/^[0-9a-f]{32}$/.test(resume || "")) {
-        try { state.drafts = JSON.parse(sessionStorage.getItem("sticker-studio-" + resume)) || {}; } catch {}
+      setupComponentFields(componentFields());
+      showProvider();
+      await loadLibrary();
+      const validBatch = resume === "builtin" || /^[0-9a-f]{32}$/.test(resume || "");
+      const key = params.get("kit");
+      if (validBatch) {
+        const previous = state.library.find(kit => kitKey(kit) === key);
+        if (previous) selectKit(previous);
         state.busy = true;
+        updateControls();
         await poll(resume);
+        if (state.job?.source) $("provider").value = state.job.source;
       }
-      updateControls();
+      if (!state.selected) chooseFromLibrary(key || lastSelected());
+      showProvider();
     } catch (error) {
       $("source").textContent = "无法读取生成设置，请刷新页面。";
       message("notice", error.message);

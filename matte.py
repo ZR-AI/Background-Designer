@@ -14,8 +14,12 @@ def _edge_barrier(a, thresh=26):
     return mag > thresh
 
 
-def remove_plain_bg(path, out_path=None, tol=30, feather=1.2):
-    im = Image.open(path).convert("RGB")
+def remove_plain_bg(path, out_path=None, tol=30, feather=1.2, *, crop=True):
+    if isinstance(path, Image.Image):
+        im = path.convert("RGB")
+    else:
+        with Image.open(path) as image:
+            im = image.convert("RGB")
     a = np.asarray(im).astype(np.float32)
     border = np.concatenate([a[0, :, :], a[-1, :, :], a[:, 0, :], a[:, -1, :]], axis=0)
     bg = np.median(border, axis=0)
@@ -41,7 +45,7 @@ def remove_plain_bg(path, out_path=None, tol=30, feather=1.2):
     rgba = np.dstack([np.asarray(im), alpha])
     out = Image.fromarray(rgba, "RGBA")
     bb = out.getbbox()
-    if bb:
+    if crop and bb:
         out = out.crop(bb)
     # 残余判断：紧贴不透明区外缘、颜色仍接近背景的像素占比（越高说明背景没抠干净）
     try:

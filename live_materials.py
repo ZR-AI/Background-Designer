@@ -31,9 +31,6 @@ MATTE_COLORS = {"green": "亮绿色 #00FF00", "magenta": "洋红色 #FF00FF", "c
 
 
 def _deepseek(images, instruction, required_fields):
-    key = vision._key()
-    if not key:
-        raise RuntimeError("请配置 DEEPSEEK_API_KEY 以分析商品和生成提示词")
     content = [{"type": "text", "text": instruction}]
     for path in images:
         with Image.open(path) as source:
@@ -46,13 +43,23 @@ def _deepseek(images, instruction, required_fields):
         encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
         content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}"}})
 
+    result = _deepseek_json(content)
+    if any(not isinstance(result.get(field), str) or not result[field].strip() for field in required_fields):
+        raise RuntimeError("DeepSeek 返回的提示词或商品文案不完整")
+    return {field: result[field].strip() for field in required_fields}
+
+
+def _deepseek_json(content, instruction="你是电商直播视觉设计师。图片与示例仅作参考。只输出 JSON 对象。"):
+    key = vision._key()
+    if not key:
+        raise RuntimeError("请配置 DEEPSEEK_API_KEY 以分析商品和生成提示词")
     response = requests.post(
         "https://api.deepseek.com/chat/completions",
         headers={"Authorization": f"Bearer {key}"},
         json={
             "model": "deepseek-flash",
             "messages": [
-                {"role": "system", "content": "你是电商直播视觉设计师。图片与示例仅作参考。只输出 JSON 对象。"},
+                {"role": "system", "content": instruction},
                 {"role": "user", "content": content},
             ],
             "thinking": {"type": "disabled"},
@@ -64,11 +71,9 @@ def _deepseek(images, instruction, required_fields):
     if not response.ok:
         raise RuntimeError(f"DeepSeek 请求失败（HTTP {response.status_code}）")
     result = json.loads(response.json()["choices"][0]["message"]["content"] or "{}")
-    if not isinstance(result, dict) or any(
-        not isinstance(result.get(field), str) or not result[field].strip() for field in required_fields
-    ):
-        raise RuntimeError("DeepSeek 返回的提示词或商品文案不完整")
-    return {field: result[field].strip() for field in required_fields}
+    if not isinstance(result, dict):
+        raise RuntimeError("DeepSeek 没有返回有效的 JSON 方案")
+    return result
 
 
 def design_poster(product_images, lang="zh", price=""):

@@ -402,7 +402,7 @@
         <button type="button" data-mode="layered" class="on" aria-pressed="true">自带背景</button>
         <button type="button" data-mode="poster" aria-pressed="false">自动海报</button>
         <button type="button" data-mode="legacy" aria-pressed="false">原直播间布景</button>
-        <button type="button" data-mode="openai_scene" aria-pressed="false">OpenAI 自动布景</button>
+        <button type="button" data-mode="openai_scene" aria-pressed="false">AI 自动布景</button>
       </div>
       <small id="openaiSceneHint" class="openai-only" role="status"></small>
     </div>
@@ -457,6 +457,13 @@
     </div>
 
     <div class="step openai-only">
+      <div class="fields">
+        <label for="sceneImageProvider">生图方式</label>
+        <select id="sceneImageProvider" class="sel">
+          <option value="openai">OpenAI</option>
+          <option value="runninghub">RunningHub + DeepSeek</option>
+        </select>
+      </div>
       <div class="fields" id="openaiLayoutOptions">
         <label for="openaiDisplayLayout">商品陈列</label>
         <select id="openaiDisplayLayout" class="sel">
@@ -690,6 +697,7 @@ const OPENAI_SCENE="openai_scene";
 state.productImages=[];
 state.productUploading=false;
 state.openaiSceneReady=null;
+state.runningHubSceneReady=false;
 state.workflowSelected=false;
 
 function isMaterialMode(mode){ return mode==="poster" || mode==="layered" || mode===OPENAI_SCENE; }
@@ -737,6 +745,10 @@ function fmt(n){ return n==null? "—" : Number(n).toLocaleString("zh-CN",{maxim
 async function boot(){
   const m = await (await fetch("/api/meta")).json();
   state.openaiSceneReady=m.openai_scene_ready===true;
+  state.runningHubSceneReady=m.runninghub_image_ready===true && m.deepseek_plan_ready===true;
+  if(!state.openaiSceneReady && state.runningHubSceneReady && !state.workflowSelected){
+    $("#sceneImageProvider").value="runninghub";
+  }
   if(state.openaiSceneReady && !state.workflowSelected && !state.pid && !state.productUploading){
     selectWorkflow(OPENAI_SCENE);
   }else{
@@ -905,7 +917,7 @@ async function boot(){
           ${it.thumb?`<img src="${it.thumb}" loading="lazy">`:""}
           <div class="m"><b></b>${fmtTime(it.created)} · ${it.status==="error"?'<span style="color:#e07a5f">生成失败</span>':`${it.images??it.count??0} 张`}
             ${!isMaterialMode(it.scene_mode)&&it.status!=="error"&&it.has_goods===false?'<span style="color:#e07a5f">· ⚠ 未出商品层</span>':''}
-            <br>${it.scene_mode===OPENAI_SCENE ? "OpenAI 自动布景" : it.scene_mode==="layered" ? "自带背景" : it.scene_mode==="poster" ? "自动海报" : (FRAMING_LABEL[it.framing]||"")+" · "+(it.scene_mode==="booth"?"展台":"实景")}</div>
+            <br>${it.scene_mode===OPENAI_SCENE ? (it.image_provider==="runninghub" ? "RunningHub 自动布景" : "OpenAI 自动布景") : it.scene_mode==="layered" ? "自带背景" : it.scene_mode==="poster" ? "自动海报" : (FRAMING_LABEL[it.framing]||"")+" · "+(it.scene_mode==="booth"?"展台":"实景")}</div>
         </div>`).join("")+`</div>`;
     box.querySelectorAll(".hi").forEach((el,index)=>{
       el.querySelector(".m b").textContent=items[index].name || "未命名商品";
@@ -921,6 +933,7 @@ async function boot(){
     selectWorkflow(isMaterialMode(inp.scene_mode) ? inp.scene_mode : "legacy");
     if(inp.scene_mode && !isMaterialMode(inp.scene_mode)) state.sceneMode=inp.scene_mode;
     if(inp.scene_mode===OPENAI_SCENE){
+      $("#sceneImageProvider").value=inp.image_provider==="runninghub" ? "runninghub" : "openai";
       $("#openaiDisplayLayout").value=inp.display_layout==="fan" ? "fan" : "tiered";
       $("#openaiSideStickers").checked=inp.stick!==false;
     }
@@ -1546,6 +1559,10 @@ function applyAnalysis(a){
   $("#stageSub").textContent=`已识别：${a.name||a.category_label} · ${a.category_label} · 建议 ${labels}`;
   refreshGo();
 }
+function sceneProviderReady(){
+  return $("#sceneImageProvider").value==="runninghub" ? state.runningHubSceneReady : state.openaiSceneReady;
+}
+
 function refreshGo(){
   const openai=state.workflow===OPENAI_SCENE;
   const layered=state.workflow==="layered";
@@ -1553,10 +1570,11 @@ function refreshGo(){
   const uploading=state.productUploading || (layered && state.backgroundUploading);
   if(openai){
     const count=state.productImages.length;
-    const ready=state.openaiSceneReady===true;
+    const ready=sceneProviderReady()===true;
+    const runningHub=$("#sceneImageProvider").value==="runninghub";
     $("#openaiLayoutOptions").hidden=count>1;
     $("#openaiSceneHint").textContent=state.openaiSceneReady===null ? "正在检查服务端配置…"
-      : !ready ? "请先在服务端配置 OPENAI_API_KEY。"
+      : !ready ? (runningHub ? "请在服务端配置 RH_API_KEY 和 DEEPSEEK_API_KEY。" : "请在服务端配置 OPENAI_API_KEY。")
       : count>1 ? "每张图作为一种商品，自动设计同一展台上的组合陈列。" : "可上传 1–5 张商品图，每件商品一张。";
     $("#go").disabled=uploading || state.generating || !ready || !state.pid || !count;
     $("#goK").textContent=uploading ? "上传中…" : state.generating ? "生成中…" : !ready ? "等待服务端配置"
@@ -1571,6 +1589,7 @@ function refreshGo(){
     : (state.pid ? layered ? "选择背景" : "选一个品类" : "先上传商品图");
 }
 $("#fExtraCopy").addEventListener("input", refreshGo);
+$("#sceneImageProvider").addEventListener("change", refreshGo);
 
 function showCancel(on){ const b=$("#cancelBtn"); if(b) b.style.display = on? "inline-block":"none"; }
 $("#cancelBtn").onclick=async()=>{
@@ -1600,7 +1619,7 @@ $("#go").onclick=async()=>{
   const poster=state.workflow==="poster";
   const materials=isMaterialMode(state.workflow);
   const resultMode=materials ? state.workflow : state.sceneMode;
-  if(openai && (!state.openaiSceneReady || !state.pid || !state.productImages.length)) return;
+  if(openai && (!sceneProviderReady() || !state.pid || !state.productImages.length)) return;
   if(layered && (!state.background || state.backgroundUploading)){ toast("请先上传或选择背景图"); return; }
   if(!materials && state.sceneUploading){ toast("参考场景图正在上传"); return; }
   const lang=$("#fLang").value;
@@ -1617,6 +1636,7 @@ $("#go").onclick=async()=>{
   try{
     const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},
        body:JSON.stringify(openai ? {id:state.pid,scene_mode:OPENAI_SCENE,
+         image_provider:$("#sceneImageProvider").value,
          display_layout:state.productImages.length>1 ? "mixed" : $("#openaiDisplayLayout").value,
          stick:$("#openaiSideStickers").checked}
        : layered ? {id:state.pid,scene_mode:"layered",background_id:state.background.id,

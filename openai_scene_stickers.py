@@ -58,10 +58,10 @@ def _background_reference(background_path):
     return buffer.getvalue()
 
 
-def design(background_path):
+def design(background_path, *, planner=None):
     """Use the actual generated background to choose a palette and side positions."""
     raw = _background_reference(background_path)
-    draft = openai_scene._analyze_image(
+    draft = (planner or openai_scene._analyze_image)(
         raw, "image/jpeg",
         instructions=(
             "你是电商直播海报贴片设计师。分析输入背景的主辅色、立体边框、光感与左右两侧视觉密度。"
@@ -73,7 +73,7 @@ def design(background_path):
     )
     style = draft.get("style")
     if not isinstance(style, str) or not style.strip():
-        raise OpenAISceneError("OpenAI 没有返回有效的贴片风格")
+        raise OpenAISceneError("没有返回有效的贴片风格")
 
     placements = []
     for slot, slogan, x, lo, hi in _SLOTS:
@@ -140,17 +140,22 @@ def _label_plate(plate, text, size, font_face):
     return sticker
 
 
-def generate(background_path, preview_path, plan, output_dir):
+def generate(background_path, preview_path, plan, output_dir, *, renderer=None):
     """Render exact slogans and return the decorated version of the clean preview."""
-    response = openai_scene._request("/images/edits", 240, data={
-        "model": os.environ.get("OPENAI_SCENE_IMAGE_MODEL") or openai_scene.DEFAULT_IMAGE_MODEL,
-        "quality": os.environ.get("OPENAI_SCENE_IMAGE_QUALITY") or openai_scene.DEFAULT_IMAGE_QUALITY,
-        "size": "1024x1024",
-        "output_format": "png",
-        "background": "transparent",
-        "prompt": plan["prompt"],
-    }, files=[("image[]", ("background.jpg", _background_reference(background_path), "image/jpeg"))])
-    plates = list(_split_plates(openai_scene._generated_image(response)))
+    reference = (_background_reference(background_path), "image/jpeg")
+    if renderer:
+        sheet = renderer(plan["prompt"], (1024, 1024), references=[reference], cutout=True)
+    else:
+        response = openai_scene._request("/images/edits", 240, data={
+            "model": os.environ.get("OPENAI_SCENE_IMAGE_MODEL") or openai_scene.DEFAULT_IMAGE_MODEL,
+            "quality": os.environ.get("OPENAI_SCENE_IMAGE_QUALITY") or openai_scene.DEFAULT_IMAGE_QUALITY,
+            "size": "1024x1024",
+            "output_format": "png",
+            "background": "transparent",
+            "prompt": plan["prompt"],
+        }, files=[("image[]", ("background.jpg", *reference))])
+        sheet = openai_scene._generated_image(response)
+    plates = list(_split_plates(sheet))
     with Image.open(preview_path) as source:
         preview = source.convert("RGBA")
     width, height = preview.size

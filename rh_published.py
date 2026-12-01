@@ -31,7 +31,7 @@ def app_nodes(app_id):
     return nodes
 
 
-def run_app(app_id, node_values, out_path, timeout=900):
+def run_app(app_id, node_values, out_path, timeout=900, *, queue_wait=None):
     """调用指定 AI 应用，并保存第一张输出图片。"""
     key = rh_h3.API_KEY
     payload = {
@@ -41,7 +41,7 @@ def run_app(app_id, node_values, out_path, timeout=900):
             for node, field, value in node_values
         ],
     }
-    deadline = time.monotonic() + rh_h3.QUEUE_MAX_WAIT
+    deadline = time.monotonic() + (rh_h3.QUEUE_MAX_WAIT if queue_wait is None else queue_wait)
     while True:
         response = requests.post(
             f"{BASE}/ai-app/run", headers={"Authorization": f"Bearer {key}"},
