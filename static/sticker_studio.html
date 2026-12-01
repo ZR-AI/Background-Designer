@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>直播间贴片素材</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f8f7f4;
+    --surface: #fff;
+    --ink: #282824;
+    --muted: #625f58;
+    --line: #e4e1d9;
+    --accent: #404b3c;
+    --working: #edeae3;
+    font-family: "Inter", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; color: var(--ink); background: var(--paper); }
+  button, input, select { font: inherit; }
+  a { color: inherit; }
+  [hidden] { display: none !important; }
+  header, main { width: min(100% - 56px, 1420px); margin: auto; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    padding: 23px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  header strong { font-weight: 650; }
+  header a { color: var(--muted); text-decoration: none; }
+  header a:hover { text-decoration: underline; }
+  .toolbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 22px; margin: 29px 0 24px; }
+  h1, h2, p { margin: 0; }
+  h1 { font: 700 clamp(26px, 3vw, 39px)/1.18 "Noto Serif CJK SC", "Songti SC", serif; }
+  h2 { font-size: 15px; letter-spacing: .015em; }
+  .hint { margin-top: 7px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+  button { color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+    padding: 9px 13px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { cursor: default; opacity: .55; }
+  button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 650; }
+  .primary:not(:disabled):hover { background: #313a2e; }
+  #run { white-space: nowrap; padding: 11px 21px; }
+  .layout { display: grid; grid-template-columns: minmax(196px, 248px) minmax(300px, 1fr) minmax(240px, 306px);
+    border: 1px solid var(--line); border-radius: 15px; background: var(--surface); overflow: hidden; margin-bottom: 30px; }
+  .shelf, .editor { padding: 19px; }
+  .shelf { border-right: 1px solid var(--line); }
+  .editor { border-left: 1px solid var(--line); }
+  #kits { display: grid; gap: 10px; margin-top: 15px; }
+  .kit { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; width: 100%;
+    padding: 8px; text-align: left; background: var(--paper); }
+  .kit[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; }
+  .kit b, .kit small { display: block; }
+  .kit b { font-size: 13px; }
+  .kit small { color: var(--muted); font-size: 11px; margin-top: 4px; line-height: 1.45; overflow-wrap: anywhere; }
+  .kit:disabled { opacity: 1; }
+  .thumb { display: grid; align-items: center; width: 56px; aspect-ratio: 9 / 16; border-radius: 5px;
+    background: var(--kit-background, linear-gradient(145deg, var(--swatch), #fcfbf8 75%)); overflow: hidden; }
+  .thumb img { width: 100%; }
+  .stage { display: grid; place-items: center; align-content: start; gap: 13px; padding: 16px 20px 24px;
+    background: var(--working); min-width: 0; }
+  .stage-tools { align-self: start; width: 100%; display: flex; justify-content: space-between; align-items: center;
+    flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); }
+  #backdrop { padding: 5px 8px; font-size: 12px; color: var(--ink); border: 1px solid var(--line);
+    border-radius: 6px; background: var(--surface); }
+  .paper { width: min(100%, 346px, max(250px, 39.5vh)); aspect-ratio: 9 / 16; background: white; box-shadow: 0 6px 24px #493d2626;
+    display: grid; place-items: center; }
+  .paper[data-backdrop="gradient"] { background: var(--kit-background, white); }
+  .paper[data-backdrop="transparent"] { background-color: white;
+    background-image: conic-gradient(#e4e3df 25%, white 0 50%, #e4e3df 0 75%, white 0);
+    background-size: 20px 20px; }
+  .paper img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .paper span { color: var(--muted); max-width: 72%; text-align: center; font-size: 13px; line-height: 1.6; }
+  #notice, #editNotice { color: #933722; }
+  .fields { display: grid; gap: 11px; border: 0; min-width: 0; margin: 15px 0 0; padding: 0; }
+  .field label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .field input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 7px 8px;
+    background: var(--paper); color: var(--ink); font-size: 14px; }
+  .field input:disabled { opacity: .60; }
+  .actions { display: grid; gap: 8px; margin-top: 16px; }
+  .actions button { font-size: 13px; }
+  @media (max-width: 900px) {
+    header, main { width: calc(100% - 32px); }
+    .layout { grid-template-columns: minmax(258px, 1fr) minmax(220px, 300px); }
+    .shelf { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--line); }
+    #kits { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .paper { width: min(100%, 300px); }
+  }
+  @media (max-width: 575px) {
+    .layout { grid-template-columns: 1fr; }
+    .editor { border-left: 0; border-top: 1px solid var(--line); }
+    .toolbar { align-items: flex-start; flex-direction: column; }
+    .kit { grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: center; }
+    .thumb { width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <strong>直播素材生成</strong>
+  <a href="/">返回商品布景</a>
+</header>
+<main>
+  <div class="toolbar">
+    <div>
+      <h1>直播间贴片素材</h1>
+      <p class="hint" id="source" role="status">正在读取生成设置…</p>
+    </div>
+    <button id="run" type="button" class="primary" disabled>运行生成</button>
+  </div>
+  <div class="layout">
+    <section class="shelf" aria-labelledby="kitsTitle">
+      <h2 id="kitsTitle">素材套装</h2>
+      <p class="hint" id="progress" role="status">每批包含三套素材</p>
+      <div id="kits"></div>
+      <p class="hint" id="notice" role="alert" hidden></p>
+    </section>
+    <section class="stage" aria-label="素材预览">
+      <div class="stage-tools">
+        <span>竖屏预览 · 9∶16</span>
+        <select id="backdrop" aria-label="预览背景">
+          <option value="gradient">配套渐变</option>
+          <option value="white">白底</option>
+          <option value="transparent">透明底</option>
+        </select>
+      </div>
+      <div id="paper" class="paper" data-backdrop="gradient">
+        <span id="empty">运行后在这里预览横幅、贴片与卡片</span>
+        <img id="preview" alt="所选套装的直播贴片预览" hidden>
+      </div>
+    </section>
+    <section class="editor" aria-labelledby="editorTitle">
+      <h2 id="editorTitle">填写文案</h2>
+      <p class="hint">字形、颜色与描边随素材搭配。留空的组件保留空白。</p>
+      <fieldset class="fields" id="fields" disabled aria-label="组件文案"></fieldset>
+      <div class="actions">
+        <button id="downloadZip" type="button" class="primary" disabled>下载整套素材 ZIP</button>
+        <button id="downloadGradient" type="button" disabled>下载渐变整图 PNG</button>
+        <button id="downloadOverlay" type="button" disabled>下载透明整图 PNG</button>
+      </div>
+      <p class="hint" id="editNotice" role="alert" hidden></p>
+    </section>
+  </div>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const path = "/api/sticker-studio";
+  const controls = ["downloadZip", "downloadGradient", "downloadOverlay"].map($);
+  const state = { job: null, selected: null, drafts: {}, renderRequest: null, renderTimer: null, previewUrl: null,
+    config: null, busy: false, downloading: false };
+  const params = new URLSearchParams(location.search);
+  const resume = params.get("batch");
+
+  async function request(url, options) {
+    const response = await fetch(path + url, options);
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(typeof data.detail === "string" ? data.detail : "请求失败，请重试");
+    }
+    return response;
+  }
+
+  function message(id, text) {
+    $(id).textContent = text;
+    $(id).hidden = !text;
+  }
+
+  function updateControls() {
+    $("run").disabled = !state.config || state.busy;
+    $("fields").disabled = !state.selected;
+    for (const button of controls) button.disabled = !state.selected || state.downloading;
+  }
+
+  function saveDrafts() {
+    try { sessionStorage.setItem("sticker-studio-" + state.job.id, JSON.stringify(state.drafts)); } catch {}
+  }
+
+  function setPreview(url, objectUrl = false) {
+    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = objectUrl ? url : null;
+    $("preview").hidden = !url;
+    $("empty").hidden = !!url;
+    if (url) $("preview").src = url;
+    else $("preview").removeAttribute("src");
+  }
+
+  async function renderPreview() {
+    if (!state.selected) return;
+    state.renderRequest?.abort();
+    const controller = new AbortController();
+    state.renderRequest = controller;
+    message("editNotice", "");
+    try {
+      const response = await request(renderPath("preview"), payload(controller.signal));
+      const blob = await response.blob();
+      if (!controller.signal.aborted) setPreview(URL.createObjectURL(blob), true);
+    } catch (error) {
+      if (!controller.signal.aborted) message("editNotice", error.message);
+    }
+  }
+
+  function renderPath(format) {
+    return "/jobs/" + state.job.id + "/" + state.selected + "/render?format=" + format;
+  }
+
+  function payload(signal) {
+    return { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(state.drafts[state.selected] || {}), signal };
+  }
+
+  function applyGradient(element, kit) {
+    const colors = kit?.gradient;
+    if (colors?.length === 3) {
+      element.style.setProperty("--kit-background",
+        `linear-gradient(180deg, ${colors[0]} 0%, ${colors[1]} 52%, ${colors[2]} 100%)`);
+    } else {
+      element.style.removeProperty("--kit-background");
+    }
+  }
+
+  function selectKit(kit) {
+    state.renderRequest?.abort();
+    clearTimeout(state.renderTimer);
+    state.selected = kit?.id || null;
+    applyGradient($("paper"), kit);
+    setPreview(kit?.preview);
+    message("editNotice", "");
+    const draft = state.drafts[state.selected] || {};
+    for (const input of $("fields").querySelectorAll("input")) input.value = draft[input.name] || "";
+    if (Object.values(draft).some(value => value.trim())) renderPreview();
+    updateControls();
+    for (const card of $("kits").children) card.setAttribute("aria-pressed", String(card.dataset.kit === state.selected));
+  }
+
+  function setupFields(fields) {
+    for (const [name, [label, limit]] of Object.entries(fields)) {
+      const row = document.createElement("div");
+      const title = document.createElement("label");
+      const input = document.createElement("input");
+      row.className = "field";
+      title.textContent = label;
+      title.htmlFor = input.id = "copy-" + name;
+      input.name = name;
+      input.maxLength = limit;
+      input.autocomplete = "off";
+      input.addEventListener("input", () => {
+        if (!state.selected) return;
+        const draft = state.drafts[state.selected] ||= {};
+        draft[name] = input.value;
+        saveDrafts();
+        state.renderRequest?.abort();
+        clearTimeout(state.renderTimer);
+        state.renderTimer = setTimeout(renderPreview, 220);
+      });
+      row.append(title, input);
+      $("fields").append(row);
+    }
+  }
+
+  function updateBatch(job) {
+    const before = state.job;
+    state.job = job;
+    state.busy = job.status === "running";
+    const ready = job.kits.filter(kit => kit.status === "done");
+    if (before?.status !== job.status || JSON.stringify(before?.kits) !== JSON.stringify(job.kits)) {
+      const list = job.kits.map(kit => {
+        const button = document.createElement("button");
+        const thumb = document.createElement("span");
+        const details = document.createElement("span");
+        const title = document.createElement("b");
+        const caption = document.createElement("small");
+        const labels = { queued: "等待生成", running: "生成中…", done: "可填写文案", error: kit.error };
+        button.type = "button";
+        button.className = "kit";
+        button.dataset.kit = kit.id;
+        button.setAttribute("aria-pressed", String(state.selected === kit.id));
+        button.disabled = kit.status !== "done";
+        button.onclick = () => selectKit(kit);
+        thumb.className = "thumb";
+        thumb.style.setProperty("--swatch", kit.swatch);
+        applyGradient(thumb, kit);
+        if (kit.preview) {
+          const image = document.createElement("img");
+          image.src = kit.preview;
+          image.alt = "";
+          thumb.append(image);
+        }
+        title.textContent = kit.name;
+        caption.textContent = job.status === "interrupted" && ["queued", "running"].includes(kit.status)
+          ? "未完成" : labels[kit.status];
+        details.append(title, caption);
+        button.append(thumb, details);
+        return button;
+      });
+      $("kits").replaceChildren(...list);
+    }
+    if (!state.selected && ready.length) selectKit(ready[0]);
+    $("progress").textContent = state.busy && job.phase === "planning" ? "GPT 正在设计本批风格…"
+      : "已就绪 " + ready.length + " / " + job.kits.length + " 套";
+    message("notice", job.status === "interrupted" ? "本批生成已中断。可以编辑已就绪的素材，或重新运行。" :
+      job.status === "error" ? "本批生成失败，请查看每套素材的错误信息。" : "");
+    $("run").textContent = state.busy ? "正在运行…" : "重新运行";
+    updateControls();
+  }
+
+  async function poll(id) {
+    let failures = 0;
+    while (true) {
+      try {
+        const response = await fetch(path + "/jobs/" + id, { cache: "no-store" });
+        if (response.status === 404) {
+          message("notice", "找不到这批素材，可以重新运行。");
+          break;
+        }
+        if (!response.ok) throw new Error();
+        const job = await response.json();
+        failures = 0;
+        updateBatch(job);
+        if (!state.busy) return;
+      } catch {
+        failures += 1;
+        message("notice", failures >= 4 ? "暂时无法读取进度。刷新页面可重试。" : "正在重连以读取生成进度…");
+        if (failures >= 4) break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    state.busy = false;
+    $("run").textContent = "运行生成";
+    updateControls();
+  }
+
+  $("run").onclick = async () => {
+    state.busy = true;
+    updateControls();
+    $("run").textContent = "正在运行…";
+    message("notice", "");
+    try {
+      const previous = state.job?.id;
+      const query = previous ? "?previous_id=" + encodeURIComponent(previous) : "";
+      const response = await request("/jobs" + query, { method: "POST" });
+      const { id } = await response.json();
+      state.job = null;
+      state.drafts = {};
+      selectKit(null);
+      $("kits").replaceChildren();
+      $("progress").textContent = "正在准备素材…";
+      params.set("batch", id);
+      history.replaceState(null, "", location.pathname + "?" + params);
+      await poll(id);
+    } catch (error) {
+      message("notice", error.message);
+      state.busy = false;
+      $("run").textContent = "运行生成";
+      updateControls();
+    }
+  };
+
+  $("backdrop").onchange = event => {
+    $("paper").dataset.backdrop = event.target.value;
+  };
+
+  async function download(format) {
+    state.downloading = true;
+    updateControls();
+    message("editNotice", "");
+    const suffix = { zip: "-sticker-kit.zip", gradient: "-gradient.png", overlay: "-overlay.png" };
+    const name = state.selected + suffix[format];
+    try {
+      const response = await request(renderPath(format), payload());
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = name;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (error) {
+      message("editNotice", error.message);
+    } finally {
+      state.downloading = false;
+      updateControls();
+    }
+  }
+  $("downloadZip").onclick = () => download("zip");
+  $("downloadGradient").onclick = () => download("gradient");
+  $("downloadOverlay").onclick = () => download("overlay");
+
+  (async () => {
+    try {
+      state.config = await (await request("/config")).json();
+      $("source").textContent = state.config.source === "openai"
+        ? "无需上传商品图。每次运行由 GPT 重新设计三套风格，再生成空白组件。"
+        : "当前为示例模式。每次运行载入同三套示例，可编辑文案并预览配套渐变。";
+      setupFields(state.config.fields);
+      if (/^[0-9a-f]{32}$/.test(resume || "")) {
+        try { state.drafts = JSON.parse(sessionStorage.getItem("sticker-studio-" + resume)) || {}; } catch {}
+        state.busy = true;
+        await poll(resume);
+      }
+      updateControls();
+    } catch (error) {
+      $("source").textContent = "无法读取生成设置，请刷新页面。";
+      message("notice", error.message);
+    }
+  })();
+</script>
+</body>
+</html>

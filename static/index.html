@@ -37,6 +37,8 @@
   .brand p{margin:6px 0 0; color:var(--muted); font-size:12.5px; letter-spacing:.14em}
   .brand p b{color:var(--accent); font-weight:600}
   .head-right{margin-left:auto; display:flex; align-items:center; gap:10px; font-size:12px; color:var(--muted)}
+  header .studio-link{align-self:center; text-decoration:none}
+  @media (max-width:600px){header{flex-wrap:wrap}}
   .pill{
     border:1px solid var(--line2); border-radius:999px; padding:6px 12px;
     display:flex; align-items:center; gap:7px; background:rgba(255,255,255,.02);
@@ -217,6 +219,7 @@
   body:not(.poster-input) .poster-only {display:none !important}
   body:not(.layered-input) .layered-only, body:not(.layered-result) .layered-result-only {display:none !important}
   body:not(.openai-input) .openai-only, .openai-input .openai-hide {display:none !important}
+  #openaiLayoutOptions[hidden] {display:none}
   #workflow{grid-template-columns:repeat(2,minmax(0,1fr))}
   #workflow button:nth-child(3){border-left:0}
   #workflow button:nth-child(n+3){border-top:1px solid var(--line2)}
@@ -385,6 +388,7 @@
     <h1>直播素材生成</h1>
     <p id="brandFlow">背景 → 商品前景 → 横幅与贴片 → 完整整图</p>
   </div>
+  <a class="btn studio-link" href="/sticker-studio">直播间贴片素材</a>
   <div class="head-right openai-hide">
     <div class="pill"><span class="dot"></span>RunningHub 就绪</div>
     <div class="pill">余额 <span class="mono" id="pts">—</span></div>
@@ -453,7 +457,7 @@
     </div>
 
     <div class="step openai-only">
-      <div class="fields">
+      <div class="fields" id="openaiLayoutOptions">
         <label for="openaiDisplayLayout">商品陈列</label>
         <select id="openaiDisplayLayout" class="sel">
           <option value="tiered">阶梯错层</option>
@@ -689,7 +693,6 @@ state.openaiSceneReady=null;
 state.workflowSelected=false;
 
 function isMaterialMode(mode){ return mode==="poster" || mode==="layered" || mode===OPENAI_SCENE; }
-function productImageLimit(){ return state.workflow===OPENAI_SCENE ? 1 : PRODUCT_IMAGE_LIMIT; }
 
 function selectWorkflow(mode){
   const openai=mode===OPENAI_SCENE;
@@ -1304,7 +1307,7 @@ drop.addEventListener("drop",ev=>{ const fs=ev.dataTransfer.files; if(fs && fs.l
 
 function renderProductImages(){
   const images=state.productImages;
-  const limit=productImageLimit();
+  const limit=PRODUCT_IMAGE_LIMIT;
   const thumbs=images.map((url,index)=>{
     const image=document.createElement("img");
     image.src=url;
@@ -1313,12 +1316,11 @@ function renderProductImages(){
   });
   $("#productImages").replaceChildren(...thumbs);
   drop.classList.toggle("has-images", !!images.length);
-  file.multiple=limit>1;
   drop.disabled=state.productUploading || images.length>=limit;
   $("#dropLabel").textContent=images.length>=limit ? "已达到上传上限"
-    : images.length ? "继续添加商品图" : limit===1 ? "选择或拖入一张商品图" : "选择或拖入商品图，可多选";
+    : images.length ? "继续添加商品图" : "选择或拖入商品图，可多选";
   $("#upHint").textContent=state.productUploading ? "正在上传…" : images.length
-    ? (limit===1 ? `已上传 ${images.length} 张` : `已上传 ${images.length} / ${limit} 张`) : `最多 ${limit} 张`;
+    ? `已上传 ${images.length} / ${limit} 张` : `最多 ${limit} 张`;
   $("#resetProduct").hidden=!images.length;
   $("#resetProduct").disabled=state.productUploading;
 }
@@ -1441,16 +1443,15 @@ async function upload(files){
   if(state.productUploading) return;
   const selected=Array.from(files);
   const openai=state.workflow===OPENAI_SCENE;
-  const remaining=productImageLimit()-state.productImages.length;
+  const remaining=PRODUCT_IMAGE_LIMIT-state.productImages.length;
   if(selected.length>remaining){
-    toast(openai ? "请只上传一张商品图，已有商品图可先清空"
-      : remaining ? `这组还可以添加 ${remaining} 张商品图` : "每组最多上传 5 张商品图");
+    toast(remaining ? `这组还可以添加 ${remaining} 张商品图` : "每组最多上传 5 张商品图");
     return;
   }
   const fd=new FormData();
   selected.forEach(image=>fd.append("files", image));
   if(openai) fd.append("scene_mode", OPENAI_SCENE);
-  else if(state.pid) fd.append("previous_id", state.pid);
+  if(state.pid) fd.append("previous_id", state.pid);
   state.productUploading=true;
   renderProductImages();
   refreshGo();
@@ -1553,11 +1554,13 @@ function refreshGo(){
   if(openai){
     const count=state.productImages.length;
     const ready=state.openaiSceneReady===true;
-    $("#openaiSceneHint").textContent=count>1 ? "此模式使用一张商品图，请清空后重新上传。"
-      : state.openaiSceneReady===null ? "正在检查服务端配置…" : ready ? "" : "请先在服务端配置 OPENAI_API_KEY。";
-    $("#go").disabled=uploading || state.generating || !ready || !state.pid || count!==1;
+    $("#openaiLayoutOptions").hidden=count>1;
+    $("#openaiSceneHint").textContent=state.openaiSceneReady===null ? "正在检查服务端配置…"
+      : !ready ? "请先在服务端配置 OPENAI_API_KEY。"
+      : count>1 ? "每张图作为一种商品，自动设计同一展台上的组合陈列。" : "可上传 1–5 张商品图，每件商品一张。";
+    $("#go").disabled=uploading || state.generating || !ready || !state.pid || !count;
     $("#goK").textContent=uploading ? "上传中…" : state.generating ? "生成中…" : !ready ? "等待服务端配置"
-      : count===1 ? "竖屏 · 3 张素材" : "请上传一张商品图";
+      : count>1 ? "多商品 · 自由陈列" : count===1 ? "竖屏 · 3 张素材" : "请上传商品图";
     return;
   }
   const ok=!!state.pid && (layered ? !!state.background : materials || !!state.cat);
@@ -1597,7 +1600,7 @@ $("#go").onclick=async()=>{
   const poster=state.workflow==="poster";
   const materials=isMaterialMode(state.workflow);
   const resultMode=materials ? state.workflow : state.sceneMode;
-  if(openai && (!state.openaiSceneReady || !state.pid || state.productImages.length!==1)) return;
+  if(openai && (!state.openaiSceneReady || !state.pid || !state.productImages.length)) return;
   if(layered && (!state.background || state.backgroundUploading)){ toast("请先上传或选择背景图"); return; }
   if(!materials && state.sceneUploading){ toast("参考场景图正在上传"); return; }
   const lang=$("#fLang").value;
@@ -1613,7 +1616,8 @@ $("#go").onclick=async()=>{
   const styles=[...state.styles];
   try{
     const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},
-       body:JSON.stringify(openai ? {id:state.pid,scene_mode:OPENAI_SCENE,display_layout:$("#openaiDisplayLayout").value,
+       body:JSON.stringify(openai ? {id:state.pid,scene_mode:OPENAI_SCENE,
+         display_layout:state.productImages.length>1 ? "mixed" : $("#openaiDisplayLayout").value,
          stick:$("#openaiSideStickers").checked}
        : layered ? {id:state.pid,scene_mode:"layered",background_id:state.background.id,
          lang,price,stick:$("#layeredStickers").checked}

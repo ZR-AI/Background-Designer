@@ -31,6 +31,7 @@ import live_materials
 import layered_materials
 import openai_scene
 import openai_scene_stickers
+import sticker_studio
 import rh_h3
 import ocr
 import vision
@@ -43,6 +44,7 @@ os.makedirs(UP, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
 
 app = FastAPI()
+app.include_router(sticker_studio.router)
 JOBS = {}
 PRODUCTS = {}
 ANALYSES = {}
@@ -82,8 +84,6 @@ def upload(files: list[UploadFile] = File(default=[]), file: UploadFile = File(d
     incoming = files or ([file] if file is not None else [])
     if not incoming:
         return JSONResponse({"error": "请选择商品图"}, status_code=400)
-    if scene_mode == OPENAI_SCENE_MODE and (previous_id or len(incoming) != 1):
-        return JSONResponse({"error": "OpenAI 自动布景只需上传一张商品图"}, status_code=400)
     previous = None
     previous_paths = []
     if previous_id:
@@ -642,7 +642,8 @@ def _result_status(job):
 
 def _run_openai_scene(job_id, pid):
     job = JOBS[job_id]
-    source = PRODUCTS[pid]["path"]
+    product = PRODUCTS[pid]
+    sources = product.get("paths") or [product["path"]]
     folder = Path(OUT) / job_id
     started = time.time()
     width, height = SIZES["portrait"]
@@ -671,13 +672,13 @@ def _run_openai_scene(job_id, pid):
 
     try:
         check_cancelled()
-        plan = openai_scene.analyze(source, display_layout=display_layout)
+        plan = openai_scene.analyze(sources, display_layout=display_layout)
         check_cancelled()
         job.update(product_name=plan["name"], scene_plan=plan)
         with TemporaryDirectory(prefix=".openai-scene-", dir=OUT) as temp:
             staging = Path(temp) / "assets"
             paths = openai_scene.generate_layers(
-                source, plan, staging, (width, height), progress=progress,
+                sources, plan, staging, (width, height), progress=progress,
             )
             with LOCK:
                 check_cancelled()
@@ -1270,11 +1271,13 @@ async def generate(payload: dict):
     if use_openai:
         display_layout = payload.get("display_layout", openai_scene.DEFAULT_DISPLAY_LAYOUT)
         if not isinstance(display_layout, str) or display_layout not in openai_scene.DISPLAY_LAYOUTS:
-            return JSONResponse({"error": "请选择阶梯错层或扇形陈列"}, status_code=400)
+            return JSONResponse({"error": "陈列方式无效"}, status_code=400)
         if not _openai_scene_ready():
             return JSONResponse({"error": "请先在服务端设置 OPENAI_API_KEY"}, status_code=503)
-        if len(product.get("paths") or [product["path"]]) != 1:
-            return JSONResponse({"error": "OpenAI 自动布景只需上传一张商品图"}, status_code=400)
+        if len(product.get("paths") or [product["path"]]) > 1:
+            display_layout = openai_scene.MIXED_DISPLAY_LAYOUT
+        elif display_layout == openai_scene.MIXED_DISPLAY_LAYOUT:
+            return JSONResponse({"error": "多商品自由陈列需要至少两张商品图"}, status_code=400)
         aspect = "portrait"
     if poster or layered:
         price = price.strip()
