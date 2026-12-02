@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import random
 import re
+import shutil
 from tempfile import TemporaryDirectory
 import threading
 import time
@@ -36,8 +37,13 @@ BUILTIN_BATCH = "builtin"
 SCENE_BATCH = "scene"
 NONE_BATCH = "none"
 _BUILTIN_LOCK = threading.Lock()
+_SCENE_DELETE_HOOKS = []
 router = APIRouter()
 log = logging.getLogger(__name__)
+
+
+def register_scene_delete_hook(callback):
+    _SCENE_DELETE_HOOKS.append(callback)
 
 STYLES = {
     "winter": {
@@ -95,7 +101,11 @@ COMPONENTS = {
     "scene_fg": "底部商品展台",
     "footer": "底栏",
 }
-_SCENE_COMPONENT_SLOTS = ("scene_bg", "scene_fg", "coupon", "cards")
+_SCENE_COMPONENT_SLOTS = ("scene_bg", "headline", "subhead", "scene_fg", "coupon", "cards")
+_SCENE_TOP_PLACEMENT = {
+    "headline": (.05, .045, .95, .205),
+    "subhead": (.16, .205, .84, .275),
+}
 _GUIDE_PLACEMENT = {
     "headline": (.09, .05, .91, .21),
     "subhead": (.20, .27, .80, .36),
@@ -348,8 +358,25 @@ def _text(image, text, area, style, font_spec, title, treatment=None, *, flow=No
             return
 
 
+def _scene_bg_file(folder):
+    clean = folder / "scene_backdrop.png"
+    return clean if clean.is_file() else (folder / "scene_background.png")
+
+
 def _scene_layer_image(folder, slot, size):
     """Load a full-canvas RGBA layer and cropped component cutout from an AI scene job."""
+    if slot in ("headline", "subhead"):
+        filename = "scene_headline.png" if slot == "headline" else "scene_subhead.png"
+        left, top, right, bottom = _SCENE_TOP_PLACEMENT[slot]
+        with Image.open(folder / filename) as source:
+            plate = ImageOps.contain(source.convert("RGBA"), (
+                round((right - left) * size[0]), round((bottom - top) * size[1]),
+            ), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA", size)
+        dest = (round((left + right) * size[0] / 2 - plate.width / 2),
+                round((top + bottom) * size[1] / 2 - plate.height / 2))
+        canvas.alpha_composite(plate, dest)
+        return canvas, plate
     if slot == "scene_fg":
         with Image.open(folder / "scene_foreground.png") as source:
             layer = ImageOps.contain(source.convert("RGBA"), size, Image.Resampling.LANCZOS)
@@ -380,6 +407,10 @@ def _resolve_slot(slot, base_kit, component_overrides):
     folder, style, direction = base_kit
     if style.get("is_scene"):
         if slot in ("scene_bg", "scene_fg"):
+            return base_kit
+        if slot == "headline" and (folder / "scene_headline.png").is_file():
+            return base_kit
+        if slot == "subhead" and (folder / "scene_subhead.png").is_file():
             return base_kit
         if slot in ("coupon", "cards") and (folder / "stickers" / "scene_stickers.png").is_file():
             return base_kit
@@ -646,7 +677,9 @@ def _component_overrides(requested, base_id, base_kit):
             if slot not in _SCENE_COMPONENT_SLOTS:
                 raise HTTPException(400, f"AI 自动布景素材不提供「{COMPONENTS[slot]}」组件")
             required_file = {
-                "scene_bg": source_folder / "scene_background.png",
+                "scene_bg": _scene_bg_file(source_folder),
+                "headline": source_folder / "scene_headline.png",
+                "subhead": source_folder / "scene_subhead.png",
                 "scene_fg": source_folder / "scene_foreground.png",
                 "coupon": source_folder / "stickers" / "scene_stickers.png",
                 "cards": source_folder / "stickers" / "scene_stickers.png",
@@ -726,6 +759,9 @@ def _scene_library_kits():
             if not (folder / "scene_background.png").is_file() or not (folder / "scene_foreground.png").is_file():
                 continue
             has_stickers = (folder / "stickers" / "scene_stickers.png").is_file()
+            has_backdrop = (folder / "scene_backdrop.png").is_file()
+            has_headline = (folder / "scene_headline.png").is_file()
+            has_subhead = (folder / "scene_subhead.png").is_file()
             decorated = folder / "stickers" / "scene_decorated.png"
             preview_rel = "stickers/scene_decorated.png" if decorated.is_file() else "scene_preview.png"
             if not (folder / preview_rel).is_file():
@@ -733,7 +769,13 @@ def _scene_library_kits():
             style = _scene_style(job, scene_id)
             results = job.get("results") or []
             style_label = results[0].get("style_label", "") if results and isinstance(results[0], dict) else ""
-            available_slots = ["scene_bg", "scene_fg"] + (["coupon", "cards"] if has_stickers else [])
+            available_slots = (
+                ["scene_bg", "scene_fg"]
+                + (["headline"] if has_headline else [])
+                + (["subhead"] if has_subhead else [])
+                + (["coupon", "cards"] if has_stickers else [])
+            )
+            bg_file = "scene_backdrop.png" if has_backdrop else "scene_background.png"
             scenes.append({
                 "id": scene_id, "batch_id": SCENE_BATCH, "name": style["name"],
                 "source": SCENE_BATCH, "provider": job.get("image_provider") or "openai",
@@ -741,7 +783,8 @@ def _scene_library_kits():
                 "created": job.get("created"), "status": "done",
                 "swatch": style["swatch"], "gradient": _gradient_colors(style),
                 "preview": f"/out/jobs/{scene_id}/{preview_rel}",
-                "background_url": f"/out/jobs/{scene_id}/scene_background.png",
+                "background_url": f"/out/jobs/{scene_id}/{bg_file}",
+                "has_clean_bg": has_backdrop,
                 "available_slots": available_slots,
             })
         except (HTTPException, OSError, ValueError, KeyError, TypeError):
@@ -769,6 +812,45 @@ def library():
         "kits": generated + list(_library_kits(builtins, _load_job(builtins))),
         "scenes": _scene_library_kits(),
     }
+
+
+@router.delete("/api/sticker-studio/library/{batch_id}/{style_id}")
+def delete_library_item(batch_id: str, style_id: str):
+    if batch_id == BUILTIN_BATCH:
+        raise HTTPException(400, "内置示例不可删除")
+    if batch_id == SCENE_BATCH:
+        folder = _scene_folder(style_id)
+        job = _load_job(folder)
+        if job.get("scene_mode") != "openai_scene":
+            raise HTTPException(400, "仅支持删除 AI 自动布景素材")
+        if job.get("status") == "running":
+            raise HTTPException(409, "该 AI 自动布景任务正在运行中，请稍后再删除")
+        shutil.rmtree(folder)
+        for hook in _SCENE_DELETE_HOOKS:
+            try:
+                hook(style_id)
+            except Exception:
+                log.warning("Scene delete hook failed for %s", style_id, exc_info=True)
+        return {"ok": True, "batch_id": batch_id, "id": style_id, "batch_removed": True}
+    if not re.fullmatch(r"[a-z0-9-]+", style_id):
+        raise HTTPException(404, "找不到这套素材")
+    folder = _job_folder(batch_id)
+    job = _load_job(folder)
+    if job.get("status") == "running":
+        raise HTTPException(409, "该批素材正在生成中，请稍后再删除")
+    kit = next((item for item in job.get("kits") or [] if item.get("id") == style_id), None)
+    if not kit or kit.get("status") == "deleted":
+        raise HTTPException(404, "找不到这套素材")
+    shutil.rmtree(folder / style_id, ignore_errors=True)
+    shutil.rmtree(folder / "diagnostics" / style_id, ignore_errors=True)
+    kit["status"] = "deleted"
+    kit.pop("preview", None)
+    remaining = [item for item in job.get("kits") or [] if item.get("status") in ("done", "running", "queued")]
+    if not remaining:
+        shutil.rmtree(folder, ignore_errors=True)
+        return {"ok": True, "batch_id": batch_id, "id": style_id, "batch_removed": True}
+    _save_job(folder, job)
+    return {"ok": True, "batch_id": batch_id, "id": style_id, "batch_removed": False}
 
 
 @router.get("/api/sticker-studio/active")
@@ -884,7 +966,7 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
         })
     bg_source = _resolve_slot("scene_bg", base_kit, overrides)
     if bg_source is not None:
-        with Image.open(bg_source[0] / "scene_background.png") as bg_img:
+        with Image.open(_scene_bg_file(bg_source[0])) as bg_img:
             backdrop = ImageOps.fit(bg_img.convert("RGB"), overlay.size, Image.Resampling.LANCZOS)
     else:
         backdrop = _gradient(style, overlay.size)

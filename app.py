@@ -30,6 +30,7 @@ import compliance
 import live_materials
 import layered_materials
 import openai_scene
+import openai_scene_split
 import openai_scene_stickers
 import runninghub_scene
 import sticker_studio
@@ -47,6 +48,7 @@ os.makedirs(OUT, exist_ok=True)
 app = FastAPI()
 app.include_router(sticker_studio.router)
 JOBS = {}
+sticker_studio.register_scene_delete_hook(lambda job_id: JOBS.pop(job_id, None))
 PRODUCTS = {}
 ANALYSES = {}
 LOCK = threading.Lock()
@@ -57,7 +59,7 @@ OPENAI_SCENE_MODE = "openai_scene"
 MATERIAL_ASSETS = {
     "poster": live_materials.ASSETS,
     layered_materials.MODE: layered_materials.ASSETS,
-    OPENAI_SCENE_MODE: {**openai_scene.ASSETS, **openai_scene_stickers.ASSETS},
+    OPENAI_SCENE_MODE: {**openai_scene.ASSETS, **openai_scene_split.ASSETS, **openai_scene_stickers.ASSETS},
 }
 
 
@@ -684,9 +686,11 @@ def _run_openai_scene(job_id, pid):
     job.update(status="running", started=started, progress=5, stage_key="bg",
                stage=f"{'DeepSeek' if use_runninghub else 'GPT'} 正在分析商品和设计布景")
     steps = {
-        "bg": ("bg", "生成直播背景", 25),
-        "fg": ("fg", "生成透明商品前景", 55),
-        "comp": ("comp", "对齐图层与合成预览", 85),
+        "bg": ("bg", "生成直播背景", 20),
+        "fg": ("fg", "生成透明商品前景", 45),
+        "comp": ("comp", "对齐图层与合成预览", 62),
+        "split_bg": ("split", "拆分无字背景底图", 72),
+        "split_titles": ("split", "抠出透明主标题与副标题", 82),
         "sticker_plan": ("stick", "分析背景与设计左右贴片", 90),
         "sticker_render": ("stick", "生成贴片并合成整图", 95),
     }
@@ -730,12 +734,34 @@ def _run_openai_scene(job_id, pid):
                     "width": width, "height": height, "seconds": round(time.time() - started, 1),
                 }])
 
+            notes = []
+            want_split = job.get("split_bg", True)
+            if want_split:
+                _save_job(dict(job, status="done", stage="完成", progress=100,
+                               finished=time.time(), seconds=round(time.time() - started, 1),
+                               note="背景与标题拆分未完成，基础素材可下载"))
+                try:
+                    background = folder / paths["background"].name
+                    openai_scene_split.split_background(
+                        background, plan, folder,
+                        renderer=renderer,
+                        diagnostic_dir=(folder / "diagnostics") if use_runninghub else None,
+                        progress=progress,
+                    )
+                except Cancelled:
+                    raise
+                except openai_scene.OpenAISceneError as error:
+                    notes.append(f"背景标题拆分失败（基础素材可下载）：{error}")
+                except Exception as error:
+                    print("OpenAI scene split failed:", job_id, type(error).__name__, flush=True)
+                    notes.append("背景标题拆分失败，基础素材可下载")
+
             sticker_output = None
             if job.get("stick"):
                 # Record the downloadable base assets even if the service restarts mid-sticker.
                 _save_job(dict(job, status="done", stage="完成", progress=100,
                                finished=time.time(), seconds=round(time.time() - started, 1),
-                               note="左右贴片未完成，基础素材可下载"))
+                               note="；".join([*notes, "左右贴片未完成，基础素材可下载"])))
                 try:
                     progress("sticker_plan")
                     background = folder / paths["background"].name
@@ -753,10 +779,10 @@ def _run_openai_scene(job_id, pid):
                 except Cancelled:
                     raise
                 except openai_scene.OpenAISceneError as error:
-                    job["note"] = f"左右贴片生成失败，基础素材可下载。{error}"
+                    notes.append(f"左右贴片生成失败：{error}")
                 except Exception as error:
                     print("OpenAI scene stickers failed:", job_id, type(error).__name__, flush=True)
-                    job["note"] = "左右贴片生成失败，基础素材可下载"
+                    notes.append("左右贴片生成失败")
 
             with LOCK:
                 check_cancelled()
@@ -764,11 +790,13 @@ def _run_openai_scene(job_id, pid):
                     try:
                         sticker_output.replace(folder / "stickers")
                     except OSError:
-                        job["note"] = "左右贴片保存失败，基础素材可下载"
+                        notes.append("左右贴片保存失败")
                     else:
                         decorated = openai_scene_stickers.ASSETS["decorated"][0]
                         job["results"][0]["url"] = f"/out/jobs/{job_id}/{decorated}"
                         job["results"][0]["seconds"] = round(time.time() - started, 1)
+                if notes:
+                    job["note"] = "；".join(notes)
                 job.update(status="done", stage="完成", progress=100)
     except Cancelled:
         job.update(status="cancelled", stage="已取消")
@@ -1380,11 +1408,55 @@ async def generate(payload: dict):
     if layered:
         JOBS[job_id]["background_id"] = background_id
     if use_openai:
+        want_split = payload.get("split_bg", True)
+        if not isinstance(want_split, bool):
+            return JSONResponse({"error": "背景拆分开关必须是布尔值"}, status_code=400)
         JOBS[job_id]["display_layout"] = display_layout
         JOBS[job_id]["image_provider"] = image_provider
+        JOBS[job_id]["split_bg"] = want_split
+        JOBS[job_id]["inputs"]["split_bg"] = want_split
     threading.Thread(target=_run, args=(job_id, pid, styles, host_side, count, aspect, scene_mode, arrange_mode),
                      daemon=True).start()
     return {"job_id": job_id}
+
+
+@app.post("/api/scene-split/{job_id}")
+def scene_split(job_id: str):
+    """对已完成的 AI 自动布景任务执行 Seedream 背景与主副标题拆分。"""
+    if not re.fullmatch(r"[0-9A-Za-z_-]{4,64}", job_id):
+        return JSONResponse({"error": "任务 ID 无效"}, status_code=400)
+    folder = (Path(OUT) / job_id).resolve()
+    if folder.parent != Path(OUT).resolve() or not (folder / "job.json").is_file():
+        return JSONResponse({"error": "找不到该任务"}, status_code=404)
+    job_data = json.loads((folder / "job.json").read_text(encoding="utf-8"))
+    if job_data.get("scene_mode") != OPENAI_SCENE_MODE:
+        return JSONResponse({"error": "仅支持 AI 自动布景任务"}, status_code=400)
+    background = folder / openai_scene.ASSETS["backgrounds"][0]
+    if not background.is_file():
+        return JSONResponse({"error": "该任务缺少背景图"}, status_code=404)
+    use_runninghub = job_data.get("image_provider") == "runninghub" or (
+        not _openai_scene_ready() and runninghub_scene.ready()
+    )
+    if use_runninghub and not runninghub_scene.ready():
+        return JSONResponse({"error": "请先配置 RH_API_KEY"}, status_code=503)
+    if not use_runninghub and not _openai_scene_ready():
+        return JSONResponse({"error": "请先配置 OPENAI_API_KEY"}, status_code=503)
+    renderer = runninghub_scene.render if use_runninghub else None
+    try:
+        paths = openai_scene_split.split_background(
+            background, job_data.get("scene_plan") or {}, folder,
+            renderer=renderer,
+            diagnostic_dir=(folder / "diagnostics") if use_runninghub else None,
+        )
+    except openai_scene.OpenAISceneError as error:
+        return JSONResponse({"error": str(error)}, status_code=500)
+    except Exception as error:
+        print("Scene split failed:", job_id, type(error).__name__, flush=True)
+        return JSONResponse({"error": "背景与标题拆分失败，请查看服务端日志"}, status_code=500)
+    return {
+        "ok": True,
+        "assets": {k: f"/out/jobs/{job_id}/{v.name}" for k, v in paths.items()},
+    }
 
 
 @app.get("/api/job/{job_id}")

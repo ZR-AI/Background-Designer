@@ -302,6 +302,7 @@
         </select>
       </div>
       <label class="chk"><input type="checkbox" id="openaiSideStickers" checked /> 生成左右竖版贴片</label>
+      <label class="chk"><input type="checkbox" id="openaiSplitBg" checked /> 拆分无字背景底图与主副标题</label>
     </div>
 
     <button class="go" id="go" disabled>
@@ -331,7 +332,8 @@
       <span data-s="bg">1. 直播背景</span><i></i>
       <span data-s="fg">2. 透明商品前景</span><i></i>
       <span data-s="comp">3. 基础合成</span><i></i>
-      <span data-s="stick">4. 左右贴片</span>
+      <span data-s="split">4. 拆分底图与标题</span><i></i>
+      <span data-s="stick">5. 左右贴片</span>
     </div>
 
     <div class="statusbar" id="status">
@@ -475,7 +477,7 @@ function renderProductImages() {
 function setStage(name, mode) {
   const bar = $("#stages");
   bar.classList.add("on");
-  const order = ["bg", "fg", "comp", "stick"];
+  const order = ["bg", "fg", "comp", "split", "stick"];
   const idx = order.indexOf(name);
   bar.querySelectorAll("span").forEach(el => {
     const step = order.indexOf(el.dataset.s);
@@ -503,7 +505,10 @@ async function loadAssets(scenePlan, stickerPlan, isDone = false) {
     if (state.job !== id || req !== assetRequest) return;
     const groups = [
       ["decorated", "含贴片整图", false],
-      ["backgrounds", "海报背景", false],
+      ["backgrounds", "原始海报背景（含标题）", false],
+      ["backdrop", "无字背景底图", false],
+      ["headline", "顶部主标题（透明）", true],
+      ["subhead", "副标题（透明）", true],
       ["foregrounds", "透明商品前景", true],
       ["composites", "基础合成预览", false],
       ["stickers", "透明贴片层", true],
@@ -516,13 +521,15 @@ async function loadAssets(scenePlan, stickerPlan, isDone = false) {
     }
     box.style.display = "block";
     $("#empty").style.display = "none";
+    const hasSplit = Boolean((d.backdrop || []).length && (d.headline || []).length && (d.subhead || []).length);
 
     let html = `<div class="hd">
       <div>
         <h3>已生成素材 · ${all.length} 张</h3>
-        <div class="sub">PNG 以附件下载保留完整透明通道；数字人叠加顺序：海报背景 → 数字人 → 透明商品前景 → 透明贴片层</div>
+        <div class="sub">PNG 以附件下载保留完整透明通道；已拆分的背景底图、主标题、副标题均可在贴片工坊自由搭配</div>
       </div>
       <div class="hd-actions">
+        ${isDone && !hasSplit ? `<button class="again" id="splitBtn" type="button">拆分背景与标题</button>` : ""}
         ${isDone ? `<a class="again accent" href="/sticker-studio?kit=scene/${encodeURIComponent(id)}">去贴片工坊自由搭配 →</a>` : ""}
         <button class="allbtn" id="dlAll" type="button">全部下载（${all.length}）</button>
       </div>
@@ -564,6 +571,24 @@ async function loadAssets(scenePlan, stickerPlan, isDone = false) {
         openLightbox(card.dataset.url, card.dataset.label);
       };
     });
+    const splitBtn = $("#splitBtn");
+    if (splitBtn) {
+      splitBtn.onclick = async () => {
+        splitBtn.disabled = true;
+        splitBtn.textContent = "拆分中…（约 1–2 分钟）";
+        try {
+          const resp = await fetch("/api/scene-split/" + encodeURIComponent(id), { method: "POST" });
+          const resData = await resp.json();
+          if (!resp.ok) throw new Error(resData.error || "拆分失败");
+          toast("已拆分为无字背景底图、顶部主标题和副标题");
+          loadAssets(scenePlan, stickerPlan, true);
+        } catch (err) {
+          toast("拆分失败：" + err.message);
+          splitBtn.disabled = false;
+          splitBtn.textContent = "拆分背景与标题";
+        }
+      };
+    }
     const dlAll = $("#dlAll");
     if (dlAll) {
       dlAll.onclick = () => {
@@ -721,9 +746,11 @@ async function poll() {
   if (running) {
     setStage(j.stage_key || "bg", "act");
     $("#stText").textContent = state.cancelled ? "正在停止…" : (j.stage || "排队中…");
-    if (j.stage_key === "stick" && state.assetStage !== "stick") {
-      state.assetStage = "stick";
-      $("#stageSub").textContent = "基础素材已就绪，正在生成左右竖版贴片…";
+    if ((j.stage_key === "split" || j.stage_key === "stick") && state.assetStage !== j.stage_key) {
+      state.assetStage = j.stage_key;
+      $("#stageSub").textContent = j.stage_key === "split"
+        ? "基础素材已就绪，正在拆分无字背景底图与主副标题…"
+        : "正在生成左右竖版贴片…";
       loadAssets(j.scene_plan, j.sticker_plan, false);
     }
     state.timer = setTimeout(poll, 2500);
@@ -807,6 +834,7 @@ $("#go").onclick = async () => {
         image_provider: $("#sceneImageProvider").value,
         display_layout: state.productImages.length > 1 ? "mixed" : $("#openaiDisplayLayout").value,
         stick: $("#openaiSideStickers").checked,
+        split_bg: $("#openaiSplitBg").checked,
       }),
     });
     const d = await r.json();

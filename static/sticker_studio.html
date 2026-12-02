@@ -52,16 +52,27 @@
   .library-tabs { display: flex; gap: 5px; margin-top: 12px; }
   .library-tabs button { flex: 1; padding: 7px 4px; white-space: nowrap; font-size: 12px; }
   .library-tabs button[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; }
-  #libraryKits { display: grid; gap: 10px; margin-top: 12px; max-height: 410px; overflow-y: auto;
+  #libraryKits { display: grid; gap: 10px; margin-top: 12px; max-height: 480px; overflow-y: auto;
     padding: 3px; margin-inline: -3px; }
-  .kit { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; width: 100%;
-    padding: 8px; text-align: left; background: var(--paper); }
-  .kit[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; }
-  .kit b, .kit small { display: block; }
-  .kit b { font-size: 13px; }
-  .kit small { color: var(--muted); font-size: 11px; margin-top: 4px; line-height: 1.45; overflow-wrap: anywhere; }
-  .kit b { overflow-wrap: anywhere; }
-  .thumb { display: grid; align-items: center; width: 56px; aspect-ratio: 9 / 16; border-radius: 5px;
+  .kit { border: 1px solid var(--line); border-radius: 9px; background: var(--paper); overflow: hidden;
+    transition: border-color .15s, background .15s; }
+  .kit[data-selected="true"] { border-color: var(--accent); background: #f0f3ed; }
+  .kit-main { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 10px; align-items: center; width: 100%;
+    padding: 8px; text-align: left; background: transparent; border: 0; border-radius: 0; }
+  .kit-main:hover:not(:disabled) { border-color: transparent; background: rgba(64, 75, 60, .04); }
+  .kit-main b, .kit-main small { display: block; overflow-wrap: anywhere; }
+  .kit-main b { font-size: 13px; }
+  .kit-main small { color: var(--muted); font-size: 11px; margin-top: 4px; line-height: 1.45; }
+  .kit-badge { display: inline-block; margin-left: 5px; padding: 1px 5px; border-radius: 4px;
+    font-size: 10px; font-weight: 600; background: #e3eadc; color: var(--accent); vertical-align: 1px; }
+  .kit-actions { display: flex; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--line);
+    background: rgba(255, 255, 255, .6); }
+  .kit-act { flex: 1; padding: 4px 7px; font-size: 11px; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--muted); white-space: nowrap; }
+  .kit-act:hover:not(:disabled) { border-color: var(--accent); color: var(--ink); }
+  .kit-act.modified { border-color: var(--accent); color: var(--accent); background: #f0f3ed; font-weight: 600; }
+  .kit-act.danger:hover:not(:disabled) { border-color: #b93c28; color: #b93c28; background: #fdf2f0; }
+  .thumb { display: grid; align-items: center; width: 52px; aspect-ratio: 9 / 16; border-radius: 5px;
     background: var(--kit-background, linear-gradient(145deg, var(--swatch), #fcfbf8 75%)); overflow: hidden; }
   .thumb img { width: 100%; }
   #batchStatus { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -88,6 +99,11 @@
   .paper img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .paper span { color: var(--muted); max-width: 72%; text-align: center; font-size: 13px; line-height: 1.6; }
   #notice, #editNotice { color: #933722; }
+  #notice.ok-notice, #editNotice.ok-notice { color: var(--accent); }
+  .editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .mini-btn { padding: 4px 9px; font-size: 12px; border-radius: 6px; color: var(--muted); white-space: nowrap; }
+  .mini-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--ink); }
+  .mini-btn.modified { border-color: var(--accent); color: var(--accent); background: #f0f3ed; font-weight: 600; }
   .fields { display: grid; gap: 11px; border: 0; min-width: 0; margin: 15px 0 0; padding: 0; }
   .text-mode { display: flex; justify-content: space-between; align-items: center; gap: 8px;
     margin-top: 14px; color: var(--muted); font-size: 12px; }
@@ -124,7 +140,7 @@
     .layout { grid-template-columns: 1fr; }
     .editor { border-left: 0; border-top: 1px solid var(--line); }
     .toolbar { align-items: flex-start; flex-direction: column; }
-    .kit { grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: center; }
+    .kit-main { grid-template-columns: minmax(0, 1fr); gap: 6px; text-align: center; }
     .thumb { width: 100%; }
   }
 </style>
@@ -184,7 +200,10 @@
       </div>
     </section>
     <section class="editor" aria-labelledby="editorTitle">
-      <h2 id="editorTitle">填写文案</h2>
+      <div class="editor-head">
+        <h2 id="editorTitle">填写文案</h2>
+        <button id="resetSelected" type="button" class="mini-btn" disabled>还原默认</button>
+      </div>
       <p class="hint" id="copyHint">选择一套素材后即可填写文案。</p>
       <div class="text-mode">
         <label for="typography">文案样式</label>
@@ -248,9 +267,141 @@
     return response;
   }
 
-  function message(id, text) {
-    $(id).textContent = text;
-    $(id).hidden = !text;
+  function message(id, text, ok = false) {
+    const el = $(id);
+    el.textContent = text;
+    el.classList.toggle("ok-notice", Boolean(ok));
+    el.hidden = !text;
+  }
+
+  function isKitModified(kit) {
+    if (!kit) return false;
+    const draft = kitDraft(kit.batch_id, kit.id);
+    const hasCopy = Object.values(draft.copy || {}).some(value => typeof value === "string" && value.trim() !== "");
+    const hasDirections = Object.values(draft.directions || {}).some(value => value === "vertical");
+    const hasComponents = Object.values(draft.components || {}).some(
+      value => value && kitKey(value) !== kitKey(kit)
+    );
+    return hasCopy || hasDirections || hasComponents;
+  }
+
+  function updateResetIndicators() {
+    const selectedModified = isKitModified(state.selected);
+    $("resetSelected").disabled = !state.selected;
+    $("resetSelected").classList.toggle("modified", selectedModified);
+    for (const card of $("libraryKits").children) {
+      const key = card.dataset.kit;
+      const item = allLibraryItems().find(entry => kitKey(entry) === key);
+      if (!item) continue;
+      const modified = isKitModified(item);
+      const badge = card.querySelector(".kit-badge");
+      if (badge) badge.hidden = !modified;
+      const resetBtn = card.querySelector('[data-action="reset"]');
+      if (resetBtn) resetBtn.classList.toggle("modified", modified);
+    }
+  }
+
+  function resetKitToDefault(kit) {
+    if (!kit) return;
+    const drafts = batchDrafts(kit.batch_id);
+    delete drafts[kit.id];
+    saveDrafts(kit.batch_id);
+    if (kitKey(state.selected) === kitKey(kit)) {
+      $("backdrop").value = "gradient";
+      $("paper").dataset.backdrop = "gradient";
+      selectKit(kit);
+      message("editNotice", `已将「${kit.name}」还原为默认配置`, true);
+    } else {
+      updateResetIndicators();
+      message("notice", `已将「${kit.name}」还原为默认配置`, true);
+    }
+  }
+
+  async function deleteLibraryKit(kit) {
+    if (!kit || kit.source === "example" || kit.batch_id === "builtin") return;
+    const promptText = isSceneKit(kit)
+      ? `确定要删除 AI 自动布景素材「${kit.name}」吗？\n删除后也会从 AI 自动布景历史记录中移除，且不可恢复。`
+      : `确定要删除素材「${kit.name}」吗？删除后不可恢复。`;
+    if (!window.confirm(promptText)) return;
+    const deletedKey = kitKey(kit);
+    const visibleBefore = filteredLibrary();
+    const prevIndex = visibleBefore.findIndex(item => kitKey(item) === deletedKey);
+    message("notice", "");
+    try {
+      await request(
+        `/library/${encodeURIComponent(kit.batch_id)}/${encodeURIComponent(kit.id)}`,
+        { method: "DELETE" }
+      );
+    } catch (error) {
+      message("notice", error.message);
+      return;
+    }
+
+    const ownDrafts = batchDrafts(kit.batch_id);
+    if (ownDrafts[kit.id]) {
+      delete ownDrafts[kit.id];
+      saveDrafts(kit.batch_id);
+    }
+
+    let selectedAffected = false;
+    const touchedBatches = new Set();
+    for (const item of allLibraryItems()) {
+      if (kitKey(item) === deletedKey) continue;
+      const draft = kitDraft(item.batch_id, item.id);
+      let changed = false;
+      for (const [slot, override] of Object.entries(draft.components || {})) {
+        if (override && kitKey(override) === deletedKey) {
+          delete draft.components[slot];
+          changed = true;
+        }
+      }
+      if (changed) {
+        touchedBatches.add(item.batch_id);
+        if (kitKey(state.selected) === kitKey(item)) selectedAffected = true;
+      }
+    }
+    for (const batchId of touchedBatches) saveDrafts(batchId);
+
+    if (state.job?.id === kit.batch_id) {
+      state.job.kits = state.job.kits.map(item =>
+        item.id === kit.id ? { ...item, status: "deleted" } : item
+      );
+      for (const btn of $("kits").querySelectorAll("button")) {
+        if (btn.dataset.kit === deletedKey) btn.remove();
+      }
+    }
+
+    const wasSelected = kitKey(state.selected) === deletedKey;
+    if (wasSelected) {
+      state.renderRequest?.abort();
+      clearTimeout(state.renderTimer);
+      state.selected = null;
+    }
+
+    await loadLibrary();
+
+    if (wasSelected) {
+      const remaining = filteredLibrary();
+      const next = remaining[Math.min(Math.max(prevIndex, 0), Math.max(remaining.length - 1, 0))]
+        || state.library[0] || state.scenes[0];
+      if (next) {
+        selectKit(next);
+      } else {
+        params.delete("kit");
+        writeUrl();
+        try { localStorage.removeItem(selectedKitKey); } catch {}
+        setPreview(null);
+        for (const input of $("fields").querySelectorAll("input, textarea")) input.value = "";
+        updateControls();
+      }
+    } else if (selectedAffected && state.selected) {
+      syncComponentChoices();
+      updateStageBackdrop();
+      updateCopyFieldStates();
+      renderPreview();
+    }
+    updateResetIndicators();
+    message("notice", `已删除「${kit.name}」`, true);
   }
 
   function updateControls() {
@@ -263,11 +414,13 @@
     $("fields").disabled = !state.selected;
     $("componentFields").disabled = !state.selected;
     $("typography").disabled = !state.selected;
+    $("resetSelected").disabled = !state.selected;
     $("copyHint").textContent = state.selected
       ? (sideCopyFields().length ? "支持汉语、英语、越南语、泰语、马来语、菲律宾语、新加坡、东南亚、东亚及俄语混排；侧边文案可按回车换行。"
         : "支持多语言即时叠加到预览和导出图。留空的组件保持无字。")
       : "选择一套素材后即可填写文案。";
     for (const button of controls) button.disabled = !state.selected || state.downloading;
+    updateResetIndicators();
   }
 
   function showProvider() {
@@ -332,7 +485,7 @@
     }
     if (isSceneKit(kit)) {
       if (slot === "scene_bg" || slot === "scene_fg") return kit;
-      if ((slot === "coupon" || slot === "cards") && kit.available_slots?.includes(slot)) return kit;
+      if (["headline", "subhead", "coupon", "cards"].includes(slot) && kit.available_slots?.includes(slot)) return kit;
       return null;
     }
     return (slot === "scene_bg" || slot === "scene_fg") ? null : kit;
@@ -346,7 +499,7 @@
       const editable = !!source && !isSceneKit(source);
       input.disabled = !editable;
       input.placeholder = editable ? ""
-        : source ? "当前使用 AI 自动布景竖牌，切换为贴片素材可编辑文案"
+        : source ? "当前使用 AI 自动布景组件，切为贴片素材可编辑文案"
         : "当前未启用该组件，可在「搭配组件」中选用";
     }
     for (const select of $("fields").querySelectorAll("select")) {
@@ -379,6 +532,7 @@
       updateStageBackdrop();
       updateCopyFieldStates();
     }
+    updateResetIndicators();
     state.renderRequest?.abort();
     clearTimeout(state.renderTimer);
     state.renderTimer = setTimeout(renderPreview, 220);
@@ -577,13 +731,15 @@
         ? Boolean(state.selected.available_slots?.includes(slot))
         : (slot !== "scene_bg" && slot !== "scene_fg");
       if (slot === "scene_bg") {
-        children.push(new Option(baseHasSlot ? "本套背景" : "跟随预览渐变", ""));
+        children.push(new Option(baseHasSlot ? (state.selected.has_clean_bg ? "本套无字背景底图" : "本套背景") : "跟随预览渐变", ""));
         if (baseHasSlot) children.push(new Option("改用配套渐变（隐藏原背景）", "none/none"));
       } else if (slot === "scene_fg") {
         children.push(new Option(baseHasSlot ? "本套展台" : "不显示", ""));
         if (baseHasSlot) children.push(new Option("不显示", "none/none"));
       } else {
-        children.push(new Option(baseHasSlot ? (baseIsScene ? "本套竖牌" : "本套素材") : "不显示", ""));
+        const sceneBaseLabel = slot === "headline" ? "本套立体主标题"
+          : slot === "subhead" ? "本套副标题" : "本套竖牌";
+        children.push(new Option(baseHasSlot ? (baseIsScene ? sceneBaseLabel : "本套素材") : "不显示", ""));
         if (baseHasSlot) children.push(new Option("不显示", "none/none"));
       }
 
@@ -591,10 +747,17 @@
         const stickerGroup = buildOptionGroup("贴片素材", stickerSources);
         if (stickerGroup) children.push(stickerGroup);
       }
-      if (slot === "scene_bg" || slot === "scene_fg" || slot === "coupon" || slot === "cards") {
+      if (["scene_bg", "headline", "subhead", "scene_fg", "coupon", "cards"].includes(slot)) {
         const eligibleScenes = sceneSources.filter(kit => kit.available_slots?.includes(slot));
-        const sceneLabel = (slot === "coupon" || slot === "cards") ? "AI 自动布景（竖牌）" : "AI 自动布景";
-        const sceneGroup = buildOptionGroup(sceneLabel, eligibleScenes);
+        const sceneLabels = {
+          scene_bg: "AI 自动布景（背景底图）",
+          headline: "AI 自动布景（立体主标题）",
+          subhead: "AI 自动布景（副标题）",
+          scene_fg: "AI 自动布景（商品展台）",
+          coupon: "AI 自动布景（左侧竖牌）",
+          cards: "AI 自动布景（右侧竖牌）",
+        };
+        const sceneGroup = buildOptionGroup(sceneLabels[slot] || "AI 自动布景", eligibleScenes);
         if (sceneGroup) children.push(sceneGroup);
       }
 
@@ -617,7 +780,10 @@
 
   function markLibrarySelection() {
     for (const card of $("libraryKits").children) {
-      card.setAttribute("aria-pressed", String(card.dataset.kit === kitKey(state.selected)));
+      const selected = card.dataset.kit === kitKey(state.selected);
+      card.dataset.selected = String(selected);
+      const mainBtn = card.querySelector(".kit-main");
+      if (mainBtn) mainBtn.setAttribute("aria-pressed", String(selected));
     }
   }
 
@@ -627,15 +793,24 @@
     });
     const visible = filteredLibrary();
     const list = visible.map(kit => {
-      const card = document.createElement("button");
+      const card = document.createElement("div");
+      const mainBtn = document.createElement("button");
       const thumb = document.createElement("span");
       const image = document.createElement("img");
       const details = document.createElement("span");
       const title = document.createElement("b");
-      card.type = "button";
+      const badge = document.createElement("span");
+      const actions = document.createElement("div");
+      const resetBtn = document.createElement("button");
+      const modified = isKitModified(kit);
+
       card.className = "kit";
       card.dataset.kit = kitKey(kit);
-      card.onclick = () => selectKit(kit);
+
+      mainBtn.type = "button";
+      mainBtn.className = "kit-main";
+      mainBtn.onclick = () => selectKit(kit);
+
       thumb.className = "thumb";
       thumb.style.setProperty("--swatch", kit.swatch);
       applyGradient(thumb, kit);
@@ -643,14 +818,47 @@
       image.alt = "";
       image.loading = "lazy";
       thumb.append(image);
+
       title.textContent = kit.name;
+      badge.className = "kit-badge";
+      badge.textContent = "已修改";
+      badge.hidden = !modified;
+      title.append(badge);
       details.append(title);
       if (kit.source !== "example") {
         const label = document.createElement("small");
         label.textContent = kitSourceLabel(kit);
         details.append(label);
       }
-      card.append(thumb, details);
+      mainBtn.append(thumb, details);
+
+      actions.className = "kit-actions";
+      resetBtn.type = "button";
+      resetBtn.className = "kit-act" + (modified ? " modified" : "");
+      resetBtn.dataset.action = "reset";
+      resetBtn.textContent = "还原默认";
+      resetBtn.title = "清空该素材的自定义文案、排版方向与组件混搭";
+      resetBtn.onclick = event => {
+        event.stopPropagation();
+        resetKitToDefault(kit);
+      };
+      actions.append(resetBtn);
+
+      if (kit.source !== "example" && kit.batch_id !== "builtin") {
+        const deleteBtn = document.createElement("button");
+        deleteBtn.type = "button";
+        deleteBtn.className = "kit-act danger";
+        deleteBtn.dataset.action = "delete";
+        deleteBtn.textContent = "删除";
+        deleteBtn.title = "从素材库永久删除该素材";
+        deleteBtn.onclick = event => {
+          event.stopPropagation();
+          deleteLibraryKit(kit);
+        };
+        actions.append(deleteBtn);
+      }
+
+      card.append(mainBtn, actions);
       return card;
     });
     const shelf = $("libraryKits");
@@ -658,6 +866,7 @@
     shelf.replaceChildren(...list);
     shelf.scrollTop = offset;
     markLibrarySelection();
+    updateResetIndicators();
     message("libraryNotice", state.libraryStatus === "error" ? "素材库暂时无法读取，刷新页面可重试。"
       : state.libraryStatus === "loading" ? "正在读取素材库…"
       : visible.length ? ""
@@ -837,6 +1046,7 @@
   $("downloadZip").onclick = () => download("zip");
   $("downloadGradient").onclick = () => download("gradient");
   $("downloadOverlay").onclick = () => download("overlay");
+  $("resetSelected").onclick = () => resetKitToDefault(state.selected);
   $("provider").onchange = showProvider;
   $("typography").onchange = () => {
     try { localStorage.setItem(typographyKey, $("typography").value); } catch {}
