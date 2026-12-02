@@ -771,6 +771,28 @@ def library():
     }
 
 
+@router.get("/api/sticker-studio/active")
+def active_batch():
+    newest = None
+    newest_mtime = 0.0
+    now = time.time()
+    for metadata in OUTPUT.glob("*/job.json"):
+        folder = metadata.parent
+        if not re.fullmatch(r"[0-9a-f]{32}", folder.name):
+            continue
+        try:
+            mtime = metadata.stat().st_mtime
+            if now - mtime > 16 * 60 or mtime <= newest_mtime:
+                continue
+            job = _load_job(folder)
+            if job.get("status") == "running":
+                newest = folder.name
+                newest_mtime = mtime
+        except (HTTPException, OSError, ValueError, KeyError, TypeError):
+            continue
+    return {"id": newest}
+
+
 @router.post("/api/sticker-studio/jobs", status_code=202)
 def start(previous_id: str | None = None, provider: str | None = None):
     source = provider or _source()

@@ -23,10 +23,12 @@
   [hidden] { display: none !important; }
   header, main { width: min(100% - 56px, 1420px); margin: auto; }
   header { display: flex; align-items: center; justify-content: space-between; gap: 24px;
-    padding: 23px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+    padding: 20px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   header strong { font-weight: 650; }
-  header a { color: var(--muted); text-decoration: none; }
-  header a:hover { text-decoration: underline; }
+  .nav-tabs { display: flex; gap: 6px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+  .nav-tab { padding: 6px 13px; border-radius: 6px; font-size: 13px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+  .nav-tab:hover { color: var(--ink); text-decoration: none; }
+  .nav-tab.active { background: var(--accent); color: #fff; font-weight: 600; }
   .toolbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 22px; margin: 29px 0 24px; }
   h1, h2, p { margin: 0; }
   h1 { font: 700 clamp(26px, 3vw, 39px)/1.18 "Noto Serif CJK SC", "Songti SC", serif; }
@@ -130,7 +132,10 @@
 <body>
 <header>
   <strong>直播素材生成</strong>
-  <a href="/">返回商品布景</a>
+  <nav class="nav-tabs" aria-label="功能切换">
+    <a class="nav-tab" href="/">AI 自动布景</a>
+    <a class="nav-tab active" href="/sticker-studio" aria-current="page">直播间贴片素材</a>
+  </nav>
 </header>
 <main>
   <div class="toolbar">
@@ -213,6 +218,16 @@
   const resume = params.get("batch");
   const selectedKitKey = "sticker-studio-selected";
   const typographyKey = "sticker-studio-typography";
+  const activeBatchKey = "sticker-studio-active-batch";
+  const saveActiveBatch = id => {
+    try {
+      if (id) localStorage.setItem(activeBatchKey, id);
+      else localStorage.removeItem(activeBatchKey);
+    } catch {}
+  };
+  const getActiveBatch = () => {
+    try { return localStorage.getItem(activeBatchKey); } catch { return null; }
+  };
   const kitKey = kit => kit ? kit.batch_id + "/" + kit.id : "";
   const allLibraryItems = () => [...state.library, ...state.scenes];
   const isSceneKit = kit => kit?.source === "scene" || kit?.batch_id === "scene";
@@ -687,6 +702,10 @@
     const before = state.job;
     state.job = job;
     state.busy = job.status === "running";
+    if (job.source !== "example") {
+      if (state.busy) saveActiveBatch(job.id);
+      else if (getActiveBatch() === job.id) saveActiveBatch(null);
+    }
     const kits = job.kits.map(kit => ({ ...kit, batch_id: job.id, source: job.source }));
     const ready = kits.filter(kit => kit.status === "done");
     $("batchStatus").hidden = job.source === "example";
@@ -733,6 +752,7 @@
       try {
         const response = await fetch(path + "/jobs/" + id, { cache: "no-store" });
         if (response.status === 404) {
+          if (getActiveBatch() === id) saveActiveBatch(null);
           message("notice", "找不到这批素材，可以重新运行。");
           break;
         }
@@ -771,6 +791,7 @@
       if (previous) query.set("previous_id", previous);
       const response = await request("/jobs?" + query, { method: "POST" });
       const { id } = await response.json();
+      saveActiveBatch(id);
       state.job = null;
       state.followBatch = true;
       $("kits").replaceChildren();
@@ -832,14 +853,29 @@
       setupComponentFields(componentFields());
       showProvider();
       await loadLibrary();
-      const validBatch = resume === "builtin" || /^[0-9a-f]{32}$/.test(resume || "");
+      let batchToResume = resume;
+      if (!batchToResume) {
+        const stored = getActiveBatch();
+        if (stored && /^[0-9a-f]{32}$/.test(stored)) {
+          batchToResume = stored;
+        } else {
+          try {
+            const active = await (await request("/active", { cache: "no-store" })).json();
+            if (active?.id && /^[0-9a-f]{32}$/.test(active.id)) batchToResume = active.id;
+          } catch {}
+        }
+      }
+      const validBatch = batchToResume === "builtin" || /^[0-9a-f]{32}$/.test(batchToResume || "");
       const key = params.get("kit");
       if (validBatch) {
         const previous = allLibraryItems().find(kit => kitKey(kit) === key);
         if (previous) selectKit(previous);
+        params.set("batch", batchToResume);
+        writeUrl();
+        $("batchStatus").hidden = batchToResume === "builtin";
         state.busy = true;
         updateControls();
-        await poll(resume);
+        await poll(batchToResume);
         if (state.job?.source) $("provider").value = state.job.source;
       }
       if (!state.selected) chooseFromLibrary(key || lastSelected());

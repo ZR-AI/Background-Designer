@@ -3,19 +3,18 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>直播素材生成</title>
+<title>直播素材生成 · AI 自动布景</title>
 <style>
   :root{
     --bg:#0c0c0e; --panel:#131315; --panel2:#18181b; --line:#26262b; --line2:#333338;
     --ink:#eeeae2; --muted:#8f8b83; --dim:#5f5c56;
     --accent:#e2b25c; --accent-ink:#1a1408;
-    --live:#e5484d;
     --serif:"Songti SC","Noto Serif CJK SC","Source Han Serif SC",Georgia,serif;
     --sans:"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",system-ui,-apple-system,sans-serif;
     --mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
   }
   *{box-sizing:border-box}
-  html,body{margin:0;height:100%}
+  html,body{margin:0;min-height:100%}
   body{
     background:
       radial-gradient(1200px 600px at 78% -10%, rgba(226,178,92,.07), transparent 60%),
@@ -24,21 +23,31 @@
     color:var(--ink); font-family:var(--sans); -webkit-font-smoothing:antialiased;
   }
   a{color:inherit}
-  button{font-family:inherit}
+  button,select{font-family:inherit}
+  [hidden]{display:none !important}
 
   /* ---------- header ---------- */
   header{
-    display:flex; align-items:flex-end; gap:18px; padding:26px 34px 20px;
+    display:flex; align-items:center; flex-wrap:wrap; gap:18px; padding:22px 34px 18px;
     border-bottom:1px solid var(--line);
   }
   .brand h1{
-    font-family:var(--serif); font-weight:600; font-size:27px; letter-spacing:.06em; margin:0;
+    font-family:var(--serif); font-weight:600; font-size:26px; letter-spacing:.06em; margin:0;
   }
-  .brand p{margin:6px 0 0; color:var(--muted); font-size:12.5px; letter-spacing:.14em}
-  .brand p b{color:var(--accent); font-weight:600}
+  .brand p{margin:5px 0 0; color:var(--muted); font-size:12px; letter-spacing:.1em}
+  .nav-tabs{
+    display:flex; gap:6px; padding:4px; border:1px solid var(--line2); border-radius:11px;
+    background:rgba(255,255,255,.02);
+  }
+  .nav-tab{
+    text-decoration:none; padding:8px 15px; border-radius:8px; font-size:13px; color:var(--muted);
+    transition:.15s; white-space:nowrap;
+  }
+  .nav-tab:hover{color:var(--ink); background:rgba(255,255,255,.04)}
+  .nav-tab.active{
+    color:var(--accent-ink); background:var(--accent); font-weight:600;
+  }
   .head-right{margin-left:auto; display:flex; align-items:center; gap:10px; font-size:12px; color:var(--muted)}
-  header .studio-link{align-self:center; text-decoration:none}
-  @media (max-width:600px){header{flex-wrap:wrap}}
   .pill{
     border:1px solid var(--line2); border-radius:999px; padding:6px 12px;
     display:flex; align-items:center; gap:7px; background:rgba(255,255,255,.02);
@@ -47,14 +56,13 @@
   .pill .mono{font-family:var(--mono); color:var(--ink)}
 
   /* ---------- layout ---------- */
-  main{display:grid; grid-template-columns:372px minmax(0,1fr); min-height:calc(100vh - 96px)}
-  .panel{border-right:1px solid var(--line); padding:22px 24px 40px; background:linear-gradient(180deg, rgba(255,255,255,.015), transparent 30%)}
+  main{display:grid; grid-template-columns:372px minmax(0,1fr); min-height:calc(100vh - 90px)}
+  .panel{border-right:1px solid var(--line); padding:24px 24px 40px; background:linear-gradient(180deg, rgba(255,255,255,.015), transparent 30%)}
   .stage{padding:26px 32px 60px; min-width:0}
 
   .step{margin-bottom:22px}
   .step-h{display:flex; align-items:center; gap:9px; margin-bottom:10px}
-  .step-n{font-family:var(--mono); font-size:10.5px; color:var(--dim); letter-spacing:.12em}
-  .step-t{font-size:13px; letter-spacing:.06em; color:#cfcac0}
+  .step-t{font-size:13px; letter-spacing:.06em; color:#cfcac0; font-weight:500}
   .step-h .hint{margin-left:auto; font-size:11px; color:var(--dim)}
 
   /* ---------- dropzone ---------- */
@@ -66,7 +74,7 @@
   .drop:hover{border-color:#4a4a52; background:rgba(255,255,255,.03)}
   .drop.drag{border-color:var(--accent); background:rgba(226,178,92,.06)}
   .drop:disabled{opacity:.6; cursor:default}
-  .drop.has-images{min-height:56px; flex-direction:row}
+  .drop.has-images{min-height:58px; flex-direction:row}
   .drop.has-images .ph{width:22px; height:22px}
   .drop .ph{width:34px;height:34px;opacity:.5}
   .drop small{color:var(--muted); font-size:12px}
@@ -74,322 +82,184 @@
   .product-images:empty{display:none}
   .product-images img{display:block; width:100%; aspect-ratio:1; object-fit:contain; background:#08080a;
     border:1px solid var(--line2); border-radius:7px}
-  .product-reset{margin:8px 0 0; padding:0; background:none; border:0; color:var(--muted); cursor:pointer; font-size:11px}
+  .product-reset{margin:8px 0 0; padding:0; background:none; border:0; color:var(--muted); cursor:pointer; font-size:11.5px}
   .product-reset:hover{color:var(--ink)}
-  .scene-ref{margin-top:12px; border:1px solid var(--line2); border-radius:10px; padding:9px 10px}
-  .scene-ref-row{display:flex; align-items:center; flex-wrap:wrap; gap:8px}
-  .scene-ref-copy{flex:1 1 115px; display:grid; gap:3px}
-  .scene-ref-copy span{font-size:12px; color:var(--ink)}
-  .scene-ref-copy small{font-size:11px; color:var(--muted)}
-  .scene-ref-thumb{width:42px; height:42px; object-fit:cover; border-radius:6px}
-  .scene-ref-actions{display:flex; gap:5px}
-  .scene-ref-actions .btn{padding:6px 8px; font-size:11px; white-space:nowrap}
-  .scene-ref-actions .btn:disabled{opacity:.5; cursor:wait}
 
-  /* ---------- chips ---------- */
-  .ana{margin-top:10px; display:none}
-  .ana.on{display:block}
-  .ana-row{display:flex; align-items:center; gap:14px; font-size:11px; color:var(--dim); letter-spacing:.04em}
-  .ana-steps{display:flex; gap:14px; flex:1}
-  .ana-row b{font-family:var(--mono); font-size:10.5px; color:var(--accent); font-weight:500}
-  .ana-row .s{display:flex; align-items:center; gap:5px}
-  .ana-row .s i{width:5px;height:5px;border-radius:50%;background:#3a3a40;display:inline-block}
-  .ana-row .s.run i{background:var(--accent);animation:pl 1s ease-in-out infinite}
-  .ana-row .s.done{color:#8cbf9a}
-  .ana-row .s.done i{background:#57d38c}
-  .ana-row .s.failed{color:#cf8b8b}
-  .ana-row .s.failed i{background:#cf8b8b}
-  @keyframes pl{50%{opacity:.25}}
-  .ana-track{height:3px;background:#1f1f24;border-radius:3px;overflow:hidden;margin-top:9px}
-  .ana-track i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
-  .fields{display:flex; flex-direction:column; gap:8px}
-  .fields select{background:#141417; border:1px solid var(--line2); color:var(--ink); border-radius:9px;
-      padding:9px 11px; font-size:12.5px; outline:none}
-  .fields input,.fields textarea{background:#141417; border:1px solid var(--line2); color:var(--ink); border-radius:9px;
-      padding:9px 11px; font-size:12.5px; outline:none}
-  .fields textarea{font-family:inherit; line-height:1.5; resize:vertical}
-  .fields input:focus,.fields select:focus,.fields textarea:focus{border-color:var(--accent)}
+  /* ---------- form controls ---------- */
+  .fields{display:flex; flex-direction:column; gap:8px; margin-bottom:14px}
   .fields label{font-size:12px; color:var(--muted)}
-  .fields .field-hint{font-size:11px; color:var(--muted)}
-  .fields .row2{display:grid; grid-template-columns:1fr 1fr; gap:8px}
-  .cmpl{margin-top:8px; font-size:11.5px; line-height:1.55}
-  .cmpl .row{display:flex; gap:6px; align-items:flex-start; padding:5px 8px; border-radius:7px; margin-top:5px}
-  .cmpl .block{background:rgba(200,70,70,.12); border:1px solid rgba(200,70,70,.35)}
-  .cmpl .warn{background:rgba(210,150,60,.10); border:1px solid rgba(210,150,60,.30)}
-  .cmpl .tag{font-weight:700; font-size:10.5px; padding:1px 5px; border-radius:4px; white-space:nowrap}
-  .cmpl .tag.b{background:#c84646; color:#fff}
-  .cmpl .tag.w{background:#cf9040; color:#231a10}
-  .cmpl .ok{color:#6fbf8f}
-  .danger{background:#c0392b; color:#fff; border:none; border-radius:9px; padding:8px 14px;
-    font-size:12.5px; font-weight:600; cursor:pointer; margin-right:8px; box-shadow:0 2px 8px rgba(192,57,43,.35)}
+  .fields select{
+    background:#141417; border:1px solid var(--line2); color:var(--ink); border-radius:9px;
+    padding:9px 11px; font-size:12.5px; outline:none;
+  }
+  .fields select:focus{border-color:var(--accent)}
+  .field-hint{display:block; font-size:11.5px; color:var(--muted); line-height:1.55; margin-top:4px}
+  .chk{display:flex; align-items:center; gap:8px; font-size:12.5px; color:#d8d3c9; cursor:pointer; user-select:none; margin-top:4px}
+  .chk input{accent-color:var(--accent); width:15px; height:15px}
+
+  .go{
+    width:100%; padding:14px 16px; border:0; border-radius:12px;
+    background:linear-gradient(135deg, #ecc272, #d49f46); color:var(--accent-ink);
+    font-size:14px; font-weight:700; letter-spacing:.05em; cursor:pointer;
+    display:flex; align-items:center; justify-content:space-between; transition:.18s;
+    box-shadow:0 10px 26px rgba(226,178,92,.22);
+  }
+  .go:hover:not(:disabled){filter:brightness(1.06); transform:translateY(-1px)}
+  .go:disabled{opacity:.45; cursor:not-allowed; box-shadow:none; transform:none}
+  .go .k{font-size:11.5px; font-weight:500; opacity:.82}
+
+  .studio-tip{
+    margin-top:20px; padding:13px 14px; border:1px solid var(--line); border-radius:12px;
+    background:rgba(255,255,255,.018); font-size:12px; line-height:1.65; color:var(--muted);
+  }
+  .studio-tip a{color:var(--accent); text-decoration:none; font-weight:600}
+  .studio-tip a:hover{text-decoration:underline}
+
+  /* ---------- stage ---------- */
+  .stage-h{display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px}
+  .stage-h h2{font-family:var(--serif); font-size:20px; font-weight:600; margin:0; letter-spacing:.06em}
+  .stage-h .s{font-size:12px; color:var(--muted); margin-right:auto}
+  .again{
+    border:1px solid var(--line2); background:rgba(255,255,255,.025); color:var(--ink);
+    border-radius:9px; padding:8px 13px; font-size:12px; cursor:pointer; transition:.15s; text-decoration:none;
+  }
+  .again:hover{border-color:#50505a; background:rgba(255,255,255,.06)}
+  .again.accent{border-color:rgba(226,178,92,.45); color:var(--accent)}
+  .again.accent:hover{background:rgba(226,178,92,.12)}
+  .danger{
+    background:#c0392b; color:#fff; border:none; border-radius:9px; padding:8px 14px;
+    font-size:12px; font-weight:600; cursor:pointer;
+  }
   .danger:hover{background:#d3452f}
-  .nudge{display:none; align-items:center; gap:6px; font-size:10.5px; color:#8d8880; margin-left:10px}
-  #viewbar.on ~ #stageWrap .nudge, #viewbar.on .nudge{display:inline-flex}
-  .nudge input{width:92px; accent-color:#e2b25c}
-  #pvbar,#fgbar,#viewbar,#stages,#dragTip,.pvbar,.stages,#stageWrap,#empty{display:none !important}
-  .stages{display:none; align-items:center; gap:8px; margin:14px 0 6px; font-size:11.5px; color:#7d786f}
+
+  /* ---------- history ---------- */
+  .hist{display:none; margin:0 0 18px; border:1px solid var(--line); border-radius:12px; padding:12px; background:#121215}
+  .hist.on{display:block}
+  .hist .hh{font-size:12px; color:#cfc9bf; margin-bottom:10px; display:flex; justify-content:space-between}
+  .hist .hrow{display:flex; gap:10px; overflow-x:auto; padding-bottom:6px}
+  .hi{
+    flex:0 0 auto; display:flex; gap:10px; align-items:center; padding:8px 10px;
+    border:1px solid var(--line2); border-radius:10px; background:rgba(255,255,255,.02);
+    cursor:pointer; transition:.15s; max-width:260px;
+  }
+  .hi:hover{border-color:#50505a; background:rgba(255,255,255,.05)}
+  .hi.on{border-color:var(--accent); background:rgba(226,178,92,.09)}
+  .hi img{width:40px; height:64px; object-fit:cover; border-radius:6px; background:#09090b; flex-shrink:0}
+  .hi .m{font-size:11px; color:var(--muted); line-height:1.5; min-width:0}
+  .hi .m b{display:block; color:var(--ink); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+
+  /* ---------- progress ---------- */
+  .statusbar{
+    display:none; align-items:center; gap:14px; padding:12px 15px; margin-bottom:18px;
+    border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,.02); font-size:12px;
+  }
+  .statusbar .bar{flex:1; height:4px; background:#232329; border-radius:4px; overflow:hidden}
+  .statusbar .bar i{display:block; height:100%; width:0; background:var(--accent); transition:width .4s}
+  .statusbar #stPct{font-family:var(--mono); color:var(--accent); font-size:11.5px}
+
+  .stages{display:none; align-items:center; flex-wrap:wrap; gap:8px; margin:0 0 14px; font-size:11.5px; color:#7d786f}
   .stages.on{display:flex}
-  .stages span{padding:3px 9px; border-radius:20px; border:1px solid var(--line2)}
+  .stages span{padding:3px 10px; border-radius:20px; border:1px solid var(--line2)}
   .stages span.act{color:#20180e; background:var(--accent); border-color:var(--accent); font-weight:600}
   .stages span.done{color:#8fc9a5; border-color:rgba(120,190,150,.4)}
   .stages i{width:14px; height:1px; background:var(--line2); display:block}
-  #stageWrap{position:relative}
-  #busy{position:absolute; inset:0; display:none; align-items:flex-start; justify-content:center; padding-top:26vh;
-    background:rgba(10,10,12,.55); backdrop-filter:blur(1.5px); border-radius:14px; z-index:5}
-  #busy.on{display:flex}
-  #busy .card{background:#17171b; border:1px solid var(--line2); border-radius:12px; padding:16px 22px; text-align:center}
-  #busy .t{font-size:13px; color:#e6e1d7}
-  #busy .d{font-size:11.5px; color:#8d8880; margin-top:6px}
-  #busy .bar{width:220px; height:4px; background:#26262c; border-radius:3px; margin:12px auto 0; overflow:hidden}
-  #busy .bar i{display:block; height:100%; width:40%; background:var(--accent); animation:mv 1.3s ease-in-out infinite}
-  @keyframes mv{0%{transform:translateX(-60%)}100%{transform:translateX(260%)}}
-  .card .ovl{position:absolute; cursor:move; touch-action:none; border:2px solid rgba(240,196,106,.95);
-    background:rgba(226,178,92,.10); pointer-events:none; border-radius:6px;
-    box-shadow:0 0 0 1px rgba(0,0,0,.35) inset}
-  .card .ovl::after{content:"拖动"; position:absolute; left:-1px; top:-1px; font-size:9px; color:#20180e;
-    background:#e2b25c; padding:1px 6px; border-radius:3px; white-space:nowrap; opacity:.95}
-  .card.dragmode .ovl{pointer-events:auto}
-  .card.dragmode .ovl{border-color:rgba(240,196,106,.95)}
-  .card .ovl:hover{border-color:#e2b25c}
-  .card .cdl{position:absolute; right:10px; bottom:34px; width:26px; height:26px; border-radius:7px; border:none;
-    background:rgba(0,0,0,.55); color:#f0d9a8; font-size:14px; line-height:1; cursor:pointer; opacity:0; transition:.15s}
-  .card:hover .cdl{opacity:1}
-  .hist{display:none; margin:10px 0 4px; border:1px solid var(--line); border-radius:12px; padding:12px; background:#121215}
-  .hist.on{display:block}
-  .hist .hh{font-size:12px; color:#cfc9bf; margin-bottom:10px; display:flex; justify-content:space-between}
-  .hist .hrow{display:flex; gap:8px; overflow-x:auto; padding-bottom:6px}
-  .hist .hi{width:118px; flex:0 0 auto; cursor:pointer; border:1px solid var(--line2); border-radius:9px; overflow:hidden; background:#17171b}
-  .hist .hi.on{border-color:var(--accent)}
-  .hist .hi img{width:100%; aspect-ratio:3/4; object-fit:cover; display:block}
-  .hist .hi .m{padding:4px 6px; font-size:9.5px; color:#8d8880; line-height:1.35}
-  .hist .hi .m b{display:block; color:#d8d2c7; font-size:10.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  .assets{margin-top:26px; border-top:1px solid var(--line); padding-top:18px}
-  .assets h3{font-size:13px; color:#cfc9bf; margin:0 0 4px; font-weight:600}
-  .assets .sub{font-size:11px; color:var(--dim); margin-bottom:10px}
-  .agroup{margin-top:14px}
-  .agroup .gt{font-size:11px; color:var(--accent); margin-bottom:6px; letter-spacing:.04em}
-  .arow{display:flex; flex-wrap:wrap; gap:8px}
-  .athumb{width:104px; border:1px solid var(--line2); border-radius:8px; overflow:hidden; background:#141417; cursor:pointer}
-  .athumb img{width:100%; display:block; aspect-ratio:3/4; object-fit:contain;
-    background:repeating-conic-gradient(#202024 0 25%, #17171b 0 50%) 50%/18px 18px}
-  .athumb.wide img{aspect-ratio:16/9}
-  .athumb{width:150px}
-  .athumb span{display:block; font-size:9.5px; color:#8d8880; padding:3px 5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  .athumb{position:relative}
-  .athumb .dlbtn{display:block; text-align:center; font-size:10px; color:#20180e; background:#e2b25c;
-    padding:3px 0; text-decoration:none; font-weight:600}
-  .athumb .dl{position:absolute; right:4px; top:4px; background:rgba(0,0,0,.62); color:#f0d9a8; font-size:9.5px;
-    padding:2px 6px; border-radius:5px; text-decoration:none; opacity:0; transition:.15s}
-  .athumb:hover .dl{opacity:1}
-  .assets .hd{display:flex; align-items:center; justify-content:space-between}
-  .assets .allbtn{font-size:11px; color:#e2b25c; border:1px solid rgba(226,178,92,.4); border-radius:7px;
-    padding:4px 10px; cursor:pointer; background:transparent}
-  .piecebar{display:none; gap:8px; margin-top:8px; flex-wrap:wrap}
-  .piecebar .pc{display:flex; align-items:center; gap:6px; border:1px solid var(--line2); border-radius:8px;
-    padding:3px 6px; cursor:pointer; background:#141417}
-  .piecebar .pc img{height:26px; display:block}
-  .piecebar .pc span{font-size:10px; color:#cfc9bf}
-  .layerbar{display:none; gap:6px; margin-top:8px; flex-wrap:wrap; align-items:center}
-  .layerbar .lb{font-size:10.5px; color:#8d8880}
-  .layerbar .lchip{font-size:10px; color:#e2b25c; background:transparent; border:1px solid rgba(226,178,92,.35);
-    border-radius:6px; padding:2px 7px; cursor:pointer}
-  .card .layerimg{position:absolute; cursor:move; touch-action:none; user-select:none;
-    height:auto !important; object-fit:contain; z-index:3; pointer-events:none;
-    outline:1.5px dashed rgba(226,178,92,.75)}
-  .card.dragmode .layerimg{pointer-events:auto; outline-color:#e2b25c}
-  .stvars{display:flex; gap:6px; margin-top:8px; align-items:flex-start}
-  .stvars .sv{border:1px solid var(--line2); border-radius:8px; overflow:hidden; cursor:pointer; width:31%;
-    background:#141417; align-self:flex-start}
-  .stvars .sv.on{border-color:var(--accent); box-shadow:0 0 0 1px var(--accent)}
-  .stvars .sv img{width:100%; height:auto; display:block; object-fit:contain}
-  .stvars .sv .plus{position:absolute; right:5px; top:5px; width:24px; height:24px; border-radius:50%;
-    background:#e2b25c; color:#20180e; font-size:17px; font-weight:700; line-height:24px; text-align:center;
-    box-shadow:0 2px 6px rgba(0,0,0,.45); cursor:pointer}
-  .stvars .sv{position:relative}
-  .stvars .addbtn{display:block; width:100%; border:none; border-top:1px solid var(--line2); background:#1d1d22;
-    color:#e2b25c; font-size:11px; padding:6px 0; cursor:pointer}
-  .stvars .addbtn:hover{background:#242429}
-  .stvars .sv i{display:block; font-style:normal; font-size:9.5px; color:#8d8880; padding:2px 4px}
-  .skel{width:31%; aspect-ratio:16/6; border-radius:8px; background:linear-gradient(100deg,#1a1a1e 30%,#232329 50%,#1a1a1e 70%);
-    background-size:220% 100%; animation:sk 1.4s infinite}
-  @keyframes sk{0%{background-position:120% 0}100%{background-position:-120% 0}}
-  .step.adv{display:none !important}
-  .material-input .legacy-input, .poster-result .legacy-result {display:none !important}
-  body:not(.material-input) .material-only {display:none !important}
-  body:not(.poster-input) .poster-only {display:none !important}
-  body:not(.layered-input) .layered-only, body:not(.layered-result) .layered-result-only {display:none !important}
-  body:not(.openai-input) .openai-only, .openai-input .openai-hide {display:none !important}
-  #openaiLayoutOptions[hidden] {display:none}
-  #workflow{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #workflow button:nth-child(3){border-left:0}
-  #workflow button:nth-child(n+3){border-top:1px solid var(--line2)}
-  #openaiSceneHint{display:block; margin-top:8px; font-size:11.5px; color:var(--muted); line-height:1.5}
-  .background-picker{display:grid; gap:8px; margin-top:8px}
-  .background-picker .sel{min-width:0; width:100%}
-  .background-picker .scene-ref-thumb{width:54px; height:70px; object-fit:contain}
-  .chk{display:flex; align-items:center; gap:8px; margin-top:10px; font-size:12px; color:#b9b4ab}
-  .chk input{accent-color:var(--accent)}
-  .chips{display:flex; flex-wrap:wrap; gap:7px}
-  .chip{
-    border:1px solid var(--line2); background:transparent; color:#b9b4ab; font-size:12.5px;
-    padding:7px 12px; border-radius:9px; cursor:pointer; transition:.15s; letter-spacing:.03em;
-  }
-  .chip:hover{color:var(--ink); border-color:#4a4a52}
-  .chip.on{background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600}
-  .chip .sub{opacity:.55; font-size:11px; margin-left:5px}
 
-  .seg{display:grid; grid-template-columns:repeat(3,1fr); border:1px solid var(--line2); border-radius:10px; overflow:hidden}
-  .seg button{background:transparent; border:0; color:#b9b4ab; padding:9px 0; font-size:12.5px; cursor:pointer; transition:.15s}
-  .seg button + button{border-left:1px solid var(--line2)}
-  .seg button.on{background:rgba(226,178,92,.14); color:var(--accent)}
-  .seg button:hover{color:var(--ink)}
-
-  .row{display:flex; align-items:center; gap:10px}
-  .count{display:flex; gap:6px}
-  .count button{
-    width:34px;height:32px;border-radius:8px;border:1px solid var(--line2);background:transparent;
-    color:#b9b4ab;cursor:pointer;font-family:var(--mono);font-size:12px
-  }
-  .count button.on{border-color:var(--accent); color:var(--accent); background:rgba(226,178,92,.08)}
-
-  .go{
-    width:100%; margin-top:4px; padding:14px 16px; border-radius:12px; border:0; cursor:pointer;
-    background:var(--accent); color:var(--accent-ink); font-weight:700; font-size:14.5px; letter-spacing:.1em;
-    display:flex; align-items:center; justify-content:center; gap:10px; transition:.16s;
-  }
-  .go:hover{filter:brightness(1.06)}
-  .go:disabled{opacity:.45; cursor:not-allowed; filter:none}
-  .go .k{font-family:var(--mono); font-size:11px; opacity:.65; letter-spacing:0}
-
-  /* ---------- product card ---------- */
-  .pcard{border:1px solid var(--line); border-radius:12px; padding:12px; display:flex; gap:12px; background:rgba(255,255,255,.015)}
-  .pcard .thumb{width:54px;height:54px;border-radius:9px;object-fit:cover;background:#1b1b1e;flex:none}
-  .pcard .meta{min-width:0}
-  .pcard .nm{font-size:13.5px; color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  .pcard .ds{font-size:11.5px; color:var(--muted); margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-  .sw{display:flex; gap:4px; margin-top:7px}
-  .sw i{width:16px;height:16px;border-radius:4px;border:1px solid rgba(255,255,255,.14)}
-
-  /* ---------- stage ---------- */
-  .stage-h{display:flex; align-items:baseline; gap:14px; margin-bottom:18px}
-  .stage-h h2{font-family:var(--serif); font-size:18px; font-weight:600; letter-spacing:.08em; margin:0}
-  .stage-h .s{font-size:12px; color:var(--dim); letter-spacing:.06em}
-  .again{margin-left:auto; background:transparent; border:1px solid var(--line2); color:#b9b4ab; font-size:12px; padding:7px 13px; border-radius:9px; cursor:pointer; letter-spacing:.06em}
-  .again:hover{color:var(--ink); border-color:#4a4a52}
+  /* ---------- empty state ---------- */
   .empty{
-    border:1px dashed var(--line); border-radius:16px; padding:70px 40px; text-align:center; color:var(--dim);
-    display:flex; flex-direction:column; align-items:center; gap:12px;
+    border:1px dashed var(--line2); border-radius:16px; padding:48px 28px; text-align:center;
+    background:rgba(255,255,255,.012); color:var(--muted); margin-top:8px;
   }
-  .empty b{color:#8d8880; font-weight:500; font-size:13.5px; letter-spacing:.08em}
-  .empty span{font-size:12px; line-height:1.9}
-  .samples{display:flex; gap:14px; margin-top:26px}
-  .samples figure{margin:0; width:150px}
-  .samples img{width:100%; aspect-ratio:9/16; object-fit:cover; border-radius:9px; border:1px solid var(--line); opacity:.85; transition:.2s}
-  .samples img:hover{opacity:1}
-  .samples figcaption{font-size:10.5px; color:var(--dim); margin-top:8px; letter-spacing:.04em}
-  .pvbar{display:none; align-items:center; gap:10px; margin:0 0 18px; flex-wrap:wrap}
-  .pvbar.on{display:flex}
-  .pvbar .pv-label{font-size:11.5px; color:var(--dim); letter-spacing:.1em; margin-right:2px}
-  .pv{display:flex; align-items:center; gap:6px; border:1px solid var(--line2); background:transparent; color:#b9b4ab;
-      font-size:11.5px; padding:6px 10px; border-radius:9px; cursor:pointer; transition:.15s}
-  .pv img{height:22px; width:auto; opacity:.85}
-  .pv:hover{border-color:#4a4a52; color:var(--ink)}
-  .pv.on{border-color:var(--accent); background:rgba(226,178,92,.12); color:var(--accent)}
-  .pv.dlfg{margin-left:auto; text-decoration:none; border-style:dashed; color:var(--accent)}
-  .pv .spin{width:10px;height:10px;border-radius:50%;border:1.5px solid rgba(226,178,92,.35);border-top-color:var(--accent);animation:sp .8s linear infinite}
-  @keyframes sp{to{transform:rotate(360deg)}}
-  .grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:18px}
-  html,body{overscroll-behavior-x:none; overscroll-behavior-y:contain}
-  .card{touch-action:none; user-select:none; -webkit-user-select:none;
-    position:relative; border-radius:14px; overflow:hidden; background:#101013; border:1px solid var(--line);
-    aspect-ratio:9/16; cursor:zoom-in; transition:.2s;
-  }
-  .card.land{aspect-ratio:16/9}
-  .grid.wide{grid-template-columns:repeat(auto-fill,minmax(340px,1fr))}
-  .card:hover{transform:translateY(-2px); border-color:#3c3c43}
-  .card img{width:100%;height:100%;object-fit:cover;display:block}
-  .card .tag{
-    position:absolute; left:10px; top:10px; font-size:11px; padding:4px 9px; border-radius:7px;
-    background:rgba(8,8,10,.66); border:1px solid rgba(255,255,255,.12); backdrop-filter:blur(8px); letter-spacing:.06em;
-  }
-  .card .time{
-    position:absolute; right:10px; bottom:10px; font-family:var(--mono); font-size:10.5px; color:#cfcac0;
-    background:rgba(8,8,10,.66); padding:3px 7px; border-radius:6px;
-  }
-  .card.loading{display:flex;align-items:center;justify-content:center;cursor:default;background:
-     linear-gradient(110deg,#121215 8%,#1a1a1e 18%,#121215 33%); background-size:220% 100%; animation:sh 1.6s linear infinite}
-  @keyframes sh{to{background-position:-120% 0}}
-  .card.loading:hover{transform:none;border-color:var(--line)}
-  .card .pct{font-family:var(--mono); font-size:11px; color:var(--dim); letter-spacing:.12em}
-  .card.fail{display:flex;align-items:center;justify-content:center;padding:20px;text-align:center;font-size:12px;color:#d98b8b;cursor:default}
+  .empty b{display:block; font-family:var(--serif); font-size:18px; color:var(--ink); margin-bottom:10px; font-weight:600}
+  .empty p{margin:0 auto; max-width:480px; font-size:13px; line-height:1.75}
 
-  .statusbar{margin-top:26px; display:flex; gap:18px; align-items:center; font-size:11.5px; color:var(--dim); font-family:var(--mono)}
-  .statusbar .bar{flex:1; height:2px; background:#1d1d21; border-radius:2px; overflow:hidden}
-  .statusbar .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .6s}
+  /* ---------- assets ---------- */
+  .assets{border:1px solid var(--line); border-radius:14px; padding:18px 20px; background:rgba(255,255,255,.015)}
+  .assets .hd{display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--line)}
+  .assets .hd h3{margin:0; font-size:14.5px; font-weight:600}
+  .assets .hd .sub{font-size:11.5px; color:var(--muted); margin-top:4px}
+  .assets .hd .hd-actions{margin-left:auto; display:flex; gap:8px; flex-wrap:wrap}
+  .allbtn{
+    border:1px solid var(--line2); background:rgba(255,255,255,.04); color:var(--ink);
+    border-radius:8px; padding:7px 12px; font-size:12px; cursor:pointer; text-decoration:none;
+  }
+  .allbtn:hover{border-color:var(--accent); color:var(--accent)}
+  .agroup{margin-top:16px}
+  .agroup .gt{font-size:12px; color:#cfcac0; margin-bottom:10px; letter-spacing:.04em}
+  .arow{display:grid; grid-template-columns:repeat(auto-fill, minmax(176px, 1fr)); gap:14px}
+  .athumb{
+    position:relative; border:1px solid var(--line2); border-radius:12px; overflow:hidden;
+    background:#0d0d10; display:flex; flex-direction:column;
+  }
+  .athumb.checker{background:repeating-conic-gradient(#242429 0 25%, #1c1c21 0 50%) 50%/16px 16px}
+  .athumb img{width:100%; aspect-ratio:9/16; object-fit:contain; display:block; cursor:zoom-in}
+  .athumb .bar-foot{
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:8px 10px; background:#141418; border-top:1px solid var(--line); font-size:11.5px; color:#ccc7be;
+  }
+  .athumb .bar-foot span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .dlbtn{
+    flex-shrink:0; text-decoration:none; color:var(--accent); font-size:11.5px; font-weight:600;
+    padding:3px 8px; border:1px solid rgba(226,178,92,.35); border-radius:6px;
+  }
+  .dlbtn:hover{background:rgba(226,178,92,.14)}
+
+  .asset-prompts{margin-top:16px; color:var(--ink); font-size:12px}
+  .asset-prompts summary{width:fit-content; cursor:pointer; color:var(--muted)}
+  .asset-prompts summary:hover{color:var(--ink)}
+  .promptbox{
+    font-family:var(--mono); font-size:11px; line-height:1.75; color:#9a958d;
+    border:1px solid var(--line); border-radius:10px; padding:12px; max-height:240px;
+    overflow:auto; background:rgba(0,0,0,.28); margin-top:8px; white-space:pre-wrap; overflow-wrap:anywhere;
+  }
 
   /* ---------- lightbox ---------- */
   .lb{position:fixed; inset:0; background:rgba(6,6,8,.92); backdrop-filter:blur(10px); z-index:50; display:none; padding:34px}
-  .lb.on{display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:30px}
-  .lb .viewport{display:flex; align-items:center; justify-content:center; min-width:0; position:relative}
-  .phone{position:relative; height:min(86vh,900px); aspect-ratio:9/16; border-radius:22px; overflow:hidden; box-shadow:0 30px 90px rgba(0,0,0,.6); background:#000}
-  .phone.land{height:auto; width:min(84vw,1100px); aspect-ratio:16/9; border-radius:16px}
-  .phone>img{width:100%;height:100%;object-fit:cover;display:block}
-  .ovl{position:absolute; inset:0; opacity:0; transition:.3s; pointer-events:none}
-  .ovl.on{opacity:1}
-  .safe{position:absolute; inset:6% 5% 16% 5%; border:1px dashed rgba(255,255,255,.5); border-radius:8px}
-  .safe::after{content:"安全区"; position:absolute; left:8px; top:6px; font-size:10px; color:#fff; opacity:.75; letter-spacing:.14em}
-  .host{position:absolute; border:1px solid rgba(226,178,92,.9); border-radius:10px; background:rgba(226,178,92,.08)}
-  .host::after{content:"主播位"; position:absolute; left:50%; bottom:8px; transform:translateX(-50%); font-size:10px; color:var(--accent); letter-spacing:.14em; white-space:nowrap}
-  .live{position:absolute; left:14px; top:14px; display:flex; align-items:center; gap:6px; font-size:11px; background:rgba(0,0,0,.5); padding:5px 9px; border-radius:7px}
-  .live i{width:6px;height:6px;border-radius:50%;background:var(--live);box-shadow:0 0 8px var(--live)}
-  .chat{position:absolute; right:12px; bottom:120px; display:flex; flex-direction:column; gap:7px; align-items:flex-end; max-width:66%}
-  .chat div{font-size:10.5px; color:#fff; background:rgba(0,0,0,.42); padding:5px 9px; border-radius:12px; backdrop-filter:blur(4px)}
-  .chat div b{color:var(--accent); font-weight:500}
-  .shop{position:absolute; left:12px; right:12px; bottom:12px; display:flex; align-items:center; gap:8px; background:rgba(16,16,18,.82); border:1px solid rgba(255,255,255,.12); border-radius:11px; padding:7px 9px; backdrop-filter:blur(8px)}
-  .shop .ic{width:34px;height:34px;border-radius:7px;background:rgba(226,178,92,.16);border:1px solid rgba(226,178,92,.35)}
-  .shop .tx{flex:1}
-  .shop .tx b{display:block;font-size:11px;color:#fff;font-weight:500}
-  .shop .tx span{font-size:9.5px;color:#a9a49b}
-  .shop .bt{font-size:10.5px;color:var(--accent-ink);background:var(--accent);padding:6px 11px;border-radius:8px;font-weight:700}
+  .lb.on{display:grid; grid-template-columns:minmax(0,1fr) 280px; gap:28px}
+  .lb .viewport{display:flex; align-items:center; justify-content:center; min-width:0}
+  .phone{
+    position:relative; height:min(86vh,900px); aspect-ratio:9/16; border-radius:20px; overflow:hidden;
+    box-shadow:0 30px 90px rgba(0,0,0,.6);
+    background:repeating-conic-gradient(#242429 0 25%, #1c1c21 0 50%) 50%/18px 18px;
+  }
+  .phone>img{width:100%; height:100%; object-fit:contain; display:block}
+  .lb .side{display:flex; flex-direction:column; gap:14px; padding-top:8px}
+  .lb .side h3{font-family:var(--serif); font-size:17px; margin:0}
+  .lb .side .sub{font-size:12px; color:var(--dim)}
+  .btn{
+    border:1px solid var(--line2); background:transparent; color:var(--ink); border-radius:10px;
+    padding:11px 14px; font-size:12.5px; cursor:pointer; text-decoration:none; text-align:center;
+  }
+  .btn.pri{background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600}
+  .close{
+    position:absolute; right:26px; top:22px; width:36px; height:36px; border-radius:50%;
+    border:1px solid var(--line2); background:rgba(0,0,0,.45); color:#ddd; cursor:pointer; font-size:16px;
+  }
 
-  .lb .side{display:flex; flex-direction:column; gap:14px; padding-top:6px}
-  .lb .side h3{font-family:var(--serif); font-size:16px; margin:0 0 4px; letter-spacing:.08em}
-  .lb .side .sub{font-size:11.5px; color:var(--dim); line-height:1.8}
-  .lb .btns{display:flex; flex-direction:column; gap:9px}
-  .btn{border:1px solid var(--line2); background:transparent; color:var(--ink); border-radius:10px; padding:11px 14px; font-size:12.5px; cursor:pointer; text-align:left; transition:.15s}
-  .btn:hover{border-color:#50505a; background:rgba(255,255,255,.03)}
-  .btn.pri{background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600; text-align:center}
-  .promptbox{font-family:var(--mono); font-size:10.5px; line-height:1.75; color:#8f8b83; border:1px solid var(--line); border-radius:10px; padding:12px; max-height:210px; overflow:auto; background:rgba(0,0,0,.25)}
-  .asset-prompts{margin-top:14px; color:var(--ink); font-size:12px}
-  .asset-prompts summary{width:fit-content; cursor:pointer}
-  .asset-prompts .promptbox{margin-top:8px; white-space:pre-wrap; overflow-wrap:anywhere}
-  .hostbox{border-top:1px solid var(--line); padding-top:16px; margin-top:2px}
-  .hb-h{font-size:12px; color:#cfcac0; letter-spacing:.08em; margin-bottom:10px}
-  .hb-list{display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:12px}
-  .hb{border:1px solid var(--line2); background:rgba(255,255,255,.02); border-radius:9px; padding:7px 4px 5px; cursor:pointer; transition:.15s; display:flex; flex-direction:column; align-items:center; gap:5px}
-  .hb img{height:58px; width:auto; object-fit:contain; opacity:.9}
-  .hb span{font-size:10.5px; color:var(--muted); letter-spacing:.03em; white-space:nowrap}
-  .hb:hover{border-color:#4a4a52}
-  .hb.on{border-color:var(--accent); background:rgba(226,178,92,.10)}
-  .hb.on span{color:var(--accent)}
-  .hb-row{display:flex; align-items:center; gap:9px; font-size:11px; color:var(--dim)}
-  .hb-row input[type=range]{flex:1; accent-color:var(--accent); height:3px}
-  .hb-row b{font-family:var(--mono); font-size:10.5px; color:var(--muted); width:36px; text-align:right}
-  .hb-hint{font-size:10.5px; color:var(--dim); margin-top:9px; line-height:1.7}
-  .close{position:absolute; right:26px; top:22px; width:36px;height:36px;border-radius:50%;border:1px solid var(--line2); background:rgba(0,0,0,.4); color:#ddd;cursor:pointer;font-size:16px}
-  .toast{position:fixed; left:50%; bottom:28px; transform:translateX(-50%) translateY(20px); background:#2a2020; border:1px solid #5a3030; color:#f0b9b9; font-size:12.5px; padding:10px 16px; border-radius:10px; opacity:0; transition:.25s; z-index:80}
+  .toast{
+    position:fixed; left:50%; bottom:28px; transform:translateX(-50%) translateY(20px);
+    background:#2a2020; border:1px solid #5a3030; color:#f0b9b9; font-size:12.5px;
+    padding:10px 16px; border-radius:10px; opacity:0; transition:.25s; z-index:80; pointer-events:none;
+  }
   .toast.on{opacity:1; transform:translateX(-50%)}
-  @media (max-width:1000px){ main{grid-template-columns:1fr} .panel{border-right:0;border-bottom:1px solid var(--line)} }
+
+  @media (max-width:960px){
+    main{grid-template-columns:1fr}
+    .panel{border-right:0; border-bottom:1px solid var(--line)}
+    .lb.on{grid-template-columns:1fr; overflow:auto}
+  }
 </style>
 </head>
-<body class="material-input layered-input poster-result layered-result">
+<body>
 <header>
   <div class="brand">
     <h1>直播素材生成</h1>
-    <p id="brandFlow">背景 → 商品前景 → 横幅与贴片 → 完整整图</p>
+    <p>商品分析 → 海报背景与透明展台 → 左右竖版贴片 → 合成整图</p>
   </div>
-  <a class="btn studio-link" href="/sticker-studio">直播间贴片素材</a>
-  <div class="head-right openai-hide">
+  <nav class="nav-tabs" aria-label="功能切换">
+    <a class="nav-tab active" href="/" aria-current="page">AI 自动布景</a>
+    <a class="nav-tab" href="/sticker-studio">直播间贴片素材</a>
+  </nav>
+  <div class="head-right" id="rhStatus" hidden>
     <div class="pill"><span class="dot"></span>RunningHub 就绪</div>
     <div class="pill">余额 <span class="mono" id="pts">—</span></div>
   </div>
@@ -398,75 +268,35 @@
 <main>
   <aside class="panel">
     <div class="step">
-      <div class="seg" id="workflow">
-        <button type="button" data-mode="layered" class="on" aria-pressed="true">自带背景</button>
-        <button type="button" data-mode="poster" aria-pressed="false">自动海报</button>
-        <button type="button" data-mode="legacy" aria-pressed="false">原直播间布景</button>
-        <button type="button" data-mode="openai_scene" aria-pressed="false">AI 自动布景</button>
+      <div class="step-h">
+        <span class="step-t">商品图</span>
+        <span class="hint" id="upHint" role="status">最多 5 张</span>
       </div>
-      <small id="openaiSceneHint" class="openai-only" role="status"></small>
-    </div>
-    <div class="step layered-only">
-      <div class="step-h"><span class="step-t">背景素材</span></div>
-      <div class="background-picker">
-        <select id="backgroundSelect" class="sel" aria-label="选择已保存的背景">
-          <option value="">选择已保存的背景</option>
-        </select>
-        <div class="scene-ref-row">
-          <img id="backgroundThumb" class="scene-ref-thumb" alt="所选背景预览" hidden />
-          <div class="scene-ref-copy"><small id="backgroundHint" role="status">上传的图片将保存在本机</small></div>
-          <div class="scene-ref-actions">
-            <button type="button" class="btn" id="backgroundPick">上传背景</button>
-            <input type="file" id="backgroundFile" accept="image/*" hidden />
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="step">
-      <div class="step-h"><span class="step-t">商品图</span><span class="hint" id="upHint" role="status">最多 5 张</span></div>
       <button class="drop" id="drop" type="button">
-        <svg class="ph" viewBox="0 0 24 24" fill="none" stroke="#8f8b83" stroke-width="1.3"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg>
+        <svg class="ph" viewBox="0 0 24 24" fill="none" stroke="#8f8b83" stroke-width="1.3">
+          <rect x="3" y="4" width="18" height="16" rx="2"/>
+          <circle cx="9" cy="10" r="1.6"/>
+          <path d="M21 16l-5-5-6 6-3-3-4 4"/>
+        </svg>
         <small id="dropLabel">选择或拖入商品图，可多选</small>
       </button>
       <input type="file" id="file" accept="image/*" multiple hidden />
       <div class="product-images" id="productImages" aria-label="已上传的商品图"></div>
       <button class="product-reset" id="resetProduct" type="button" hidden>清空商品图</button>
-      <div class="scene-ref legacy-input">
-        <div class="scene-ref-row">
-          <img id="sceneRefThumb" class="scene-ref-thumb" alt="参考场景预览" hidden />
-          <div class="scene-ref-copy">
-            <span>参考场景图（选填）</span>
-            <small id="sceneRefHint" role="status">上传一张直播间截图，参考布景和灯光</small>
-          </div>
-          <div class="scene-ref-actions">
-            <button type="button" class="btn" id="sceneRefPick" aria-label="上传参考场景图">上传</button>
-            <button type="button" class="btn" id="sceneRefClear" aria-label="移除参考场景图" hidden>移除</button>
-            <input type="file" id="sceneRefFile" accept="image/*" hidden />
-          </div>
-        </div>
-      </div>
-      <div class="fields legacy-input" style="margin-top:10px">
-        <input id="fName" placeholder="商品名称（自动识别，可改）" />
-      </div>
-      <div id="refwarn" class="openai-hide" style="display:none;margin-top:8px;font-size:11.5px;line-height:1.5;
-        background:rgba(200,140,60,.10);border:1px solid rgba(200,140,60,.35);border-radius:8px;padding:7px 9px"></div>
-      <div class="ana openai-hide" id="ana">
-        <div class="ana-row"><div class="ana-steps" id="anaSteps"></div><b id="anaPct">6%</b></div>
-        <div class="ana-track"><i id="anaBar"></i></div>
-      </div>
+      <small id="openaiSceneHint" class="field-hint" role="status"></small>
     </div>
 
-    <div class="step openai-only">
+    <div class="step">
       <div class="fields">
         <label for="sceneImageProvider">生图方式</label>
-        <select id="sceneImageProvider" class="sel">
-          <option value="openai">OpenAI</option>
+        <select id="sceneImageProvider">
           <option value="runninghub">RunningHub + DeepSeek</option>
+          <option value="openai">OpenAI</option>
         </select>
       </div>
       <div class="fields" id="openaiLayoutOptions">
-        <label for="openaiDisplayLayout">商品陈列</label>
-        <select id="openaiDisplayLayout" class="sel">
+        <label for="openaiDisplayLayout">商品陈列（单商品）</label>
+        <select id="openaiDisplayLayout">
           <option value="tiered">阶梯错层</option>
           <option value="fan">扇形陈列</option>
         </select>
@@ -474,1478 +304,598 @@
       <label class="chk"><input type="checkbox" id="openaiSideStickers" checked /> 生成左右竖版贴片</label>
     </div>
 
-    <div class="step openai-hide">
-      <div class="step-h"><span class="step-t">文案设置</span></div>
-      <div class="fields">
-        <label for="fLang">文案语言</label>
-        <select id="fLang" class="sel"></select>
-        <label for="fPriceMain">价格（选填）</label>
-        <input id="fPriceMain" inputmode="decimal" placeholder="例如 546 或 29.90" aria-describedby="priceHint" />
-        <span id="priceHint" class="field-hint">货币符号按文案语言自动添加。<span class="poster-only">填写后，金额并入海报大标题。</span><span class="layered-only">填写后，金额显示在顶部横幅。</span></span>
-        <label for="fExtraCopy" class="poster-only">自定义海报文字（选填）</label>
-        <textarea id="fExtraCopy" class="poster-only" rows="3" wrap="soft" placeholder="竹纤维清洁布&#10;28x28cm" aria-describedby="extraCopyHint"></textarea>
-        <span id="extraCopyHint" class="field-hint poster-only">每行一条。背景生成后，文字会做成与背景搭配的独立贴片。</span>
-      </div>
-      <label class="chk layered-only"><input type="checkbox" id="layeredStickers" checked /> 同时生成可单独下载的贴片</label>
-    </div>
+    <button class="go" id="go" disabled>
+      <span id="goLabel">生成直播场景</span>
+      <span class="k" id="goK">请上传商品图</span>
+    </button>
 
-    <div class="step legacy-input">
-      <div class="step-h"><span class="step-t">贴片文案</span><span class="hint">文案将按商品自动生成</span></div>
-      <div class="fields">
-        <div id="copyFields" style="display:none">
-          <input id="fTitle" /><input id="fSub" /><input id="fPromo" />
-        </div>
-      </div>
-      <div class="row2" style="display:flex; gap:8px; margin-top:8px">
-        <button class="mini" id="btnStick" disabled>生成 3 套贴片方案</button>
-      </div>
-      <div id="stprog" style="display:none;margin-top:8px">
-        <div style="height:4px;background:#26262c;border-radius:3px;overflow:hidden">
-          <div id="stprogBar" style="height:100%;width:0;background:#e2b25c;transition:width .5s"></div>
-        </div>
-        <div id="stprogText" style="font-size:10.5px;color:#8d8880;margin-top:4px"></div>
-      </div>
-      <div id="stvars" class="stvars"></div>
-      <div id="stHint" style="display:none;font-size:10.5px;color:#8d8880;margin-top:6px;line-height:1.5">
-        点缩略图上的 <b style="color:#e2b25c">＋</b> 把该套横幅加到画面；价签 / 宣传卡在下面点一下加入。<br>
-        加完打开「拖动调整」，每个图层可单独拖。
-      </div>
-      <div id="piecebar" class="piecebar"></div>
-      <div id="layerbar" class="layerbar"></div>
-      <div id="stmsg" class="cmpl"></div>
-      <label class="chk"><input type="checkbox" id="fStick" checked /> 生成贴片层</label>
-    </div>
-
-    <div class="step adv">
-      <div class="step-h"><span class="step-n">03</span><span class="step-t">品类</span><span class="hint">决定布景骨架</span></div>
-      <div class="chips" id="cats"></div>
-    </div>
-
-    <div class="step adv">
-      <div class="step-h"><span class="step-n">04</span><span class="step-t">氛围</span><span class="hint">AI 推荐，可改</span></div>
-      <div class="chips" id="styles"></div>
-    </div>
-
-    <div class="step adv">
-      <div class="step-h"><span class="step-n">05</span><span class="step-t">主播机位</span></div>
-      <div class="seg" id="hosts">
-        <button data-v="left">主播在左</button>
-        <button data-v="center" class="on">正中</button>
-        <button data-v="right">主播在右</button>
-      </div>
-      <div class="seg" id="scenemode" style="margin-top:8px">
-        <button data-v="booth" class="on">电商展台</button>
-        <button data-v="scene">实景房间</button>
-      </div>
-      <div class="seg" id="framing" style="margin-top:8px">
-        <button data-v="close" class="on">中近景</button>
-        <button data-v="medium">中景</button>
-        <button data-v="full">远景全身</button>
-      </div>
-    </div>
-
-    <div class="step adv">
-      <div class="step-h"><span class="step-n">06</span><span class="step-t">画幅</span><span class="hint">手机直播 / 电脑直播</span></div>
-      <div class="seg" id="aspects">
-        <button data-v="portrait" class="on">竖屏 9:16</button>
-        <button data-v="landscape">横屏 16:9</button>
-      </div>
-    </div>
-
-    <div class="step adv">
-      <div class="step-h"><span class="step-n">07</span><span class="step-t">出图张数</span></div>
-      <div class="row">
-        <div class="count" id="count">
-          <button data-n="1" class="on">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button>
-        </div>
-        <span style="font-size:11px;color:var(--dim)">单张约 20–90 秒</span>
-      </div>
-    </div>
-
-    <button class="go" id="go" disabled><span id="goLabel">生成直播素材</span> <span class="k" id="goK">先上传商品图</span></button>
-
-    <div class="step" id="pcardWrap" style="margin-top:20px;display:none">
-      <div class="pcard">
-        <img class="thumb" id="pthumb" />
-        <div class="meta">
-          <div class="nm" id="pname">—</div>
-          <div class="ds" id="pdesc">—</div>
-          <div class="sw" id="psw"></div>
-        </div>
-      </div>
+    <div class="studio-tip">
+      生成完成的场景（海报背景、透明商品展台、左右竖牌）会自动收录到
+      <a href="/sticker-studio">直播间贴片素材 → AI自动布景</a>
+      素材库，支持与贴片素材自由混搭和自定义多语言文案。
     </div>
   </aside>
 
   <section class="stage">
     <div class="stage-h">
-      <h2 id="stTitle">直播素材</h2>
-      <span class="s" id="stageSub">上传商品图后开始生成</span>
+      <h2 id="stTitle">AI 自动布景</h2>
+      <span class="s" id="stageSub">上传 1–5 张商品图后开始生成</span>
       <button class="danger" id="cancelBtn" style="display:none">✕ 取消生成</button>
-      <button class="again" id="homeBtn">⌂ 返回首页</button>
-      <button class="again" id="histBtn" style="margin-right:8px">历史任务</button>
-      <button class="again" id="again" style="display:none">换一批 ↻</button>
-    </div>
-    <div class="pvbar legacy-result" id="pvbar">
-      <span class="pv-label">主播预览</span>
-    </div>
-    <div id="histPanel" class="hist"></div>
-    <div class="stages" id="stages">
-      <span data-s="bg">背景</span><i></i><span data-s="fg">前景</span>
-      <i class="layered-result-only"></i><span data-s="stick" class="layered-result-only">横幅与贴片</span>
-      <i></i><span data-s="comp">合成</span><i class="legacy-result"></i><span data-s="stick" class="legacy-result">贴片</span>
-    </div>
-    <div class="pvbar legacy-result" id="fgbar"></div>
-    <div class="pvbar legacy-result" id="viewbar">
-      <span class="pv-label">查看</span>
-      <button class="pv on" data-view="comp">背景+前景+主播</button>
-      <button class="pv" data-view="bg">纯背景</button>
-      <button class="pv" data-view="fg">前景素材</button>
-      <button class="pv" id="dragBtn">拖动调整</button>
-      <span class="nudge">
-        商品位置
-        <input type="range" id="nudgeX" min="-30" max="30" value="0" step="1">
-        <input type="range" id="nudgeY" min="-30" max="30" value="0" step="1">
-      </span>
-    </div>
-    <div id="empty" class="empty">
-      <b class="material-only">还没有直播素材</b>
-      <span class="poster-only">上传商品图，生成一组竖屏海报背景、透明前景和完整整图。</span>
-      <span class="layered-only">选择背景并上传商品图，生成带展台和顶部横幅的完整整图。</span>
-      <b class="legacy-input">还没有布景</b>
-      <span class="legacy-input">左边放一张商品图，选好品类和氛围后生成直播间布景。</span>
-      <div class="samples legacy-input">
-        <figure><img src="/out/final_portrait/tech_premium_0.png"><figcaption>数码 3C · 高级暗调</figcaption></figure>
-        <figure><img src="/out/final_portrait/beauty_bright_0.png"><figcaption>美妆 · 明亮清新</figcaption></figure>
-        <figure><img src="/out/final_portrait/fashion_premium_0.png"><figcaption>服饰 · 暗调影像棚</figcaption></figure>
-      </div>
-    </div>
-    <div id="dragTip" class="legacy-result" style="display:none;font-size:11px;color:#8d8880;margin:10px 0 0">
-      ① 在画面上<b style="color:#e2b25c">按住任意位置拖动</b>＝移动商品　② 已加入的贴片会显示琥珀色框，按住框拖动＝移动贴片
-    </div>
-    <div id="assets" class="assets" style="display:none"></div>
-    <div id="stageWrap">
-      <div class="grid" id="grid"></div>
-      <div id="busy"><div class="card"><div class="t" id="busyT">生成中…</div>
-        <div class="d" id="busyD">请稍候</div><div class="bar"><i></i></div></div></div>
+      <button class="again" id="histBtn">历史任务</button>
+      <button class="again" id="again" style="display:none">重新生成 ↻</button>
     </div>
 
-    <div class="statusbar" id="status" style="display:none">
+    <div id="histPanel" class="hist"></div>
+
+    <div class="stages" id="stages">
+      <span data-s="bg">1. 直播背景</span><i></i>
+      <span data-s="fg">2. 透明商品前景</span><i></i>
+      <span data-s="comp">3. 基础合成</span><i></i>
+      <span data-s="stick">4. 左右贴片</span>
+    </div>
+
+    <div class="statusbar" id="status">
       <span id="stText">—</span>
       <div class="bar"><i id="stBar"></i></div>
       <span id="stPct">0%</span>
     </div>
+
+    <div id="empty" class="empty">
+      <b>还没有生成的直播场景</b>
+      <p>在左侧上传 1–5 张商品图，系统将自动识别商品并生成 9∶16 竖版海报背景、透明商品展台前景与左右竖版标语贴片，中央留空供数字人出镜。</p>
+    </div>
+
+    <div id="assets" class="assets" style="display:none"></div>
   </section>
 </main>
 
 <div class="lb" id="lb">
-  <button class="close" id="lbClose">✕</button>
+  <button class="close" id="lbClose" aria-label="关闭预览">✕</button>
   <div class="viewport">
-    <div class="phone">
-      <img id="lbImg" />
-      <div class="ovl" id="ovl">
-        <div class="safe"></div>
-        <div class="host" id="hostBox"></div>
-        <div class="live"><i></i>直播中 · 12.8万</div>
-        <div class="chat">
-          <div><b>小鹿</b> 这个背景好高级</div>
-          <div><b>阿哲</b> 求上链接！</div>
-          <div><b>momo</b> 主播今天状态好好</div>
-        </div>
-        <div class="shop"><div class="ic"></div><div class="tx"><b>讲解中 · 本场主推</b><span>点击查看详情</span></div><div class="bt">去购买</div></div>
-      </div>
-    </div>
+    <div class="phone"><img id="lbImg" alt="素材预览" /></div>
   </div>
   <div class="side">
-    <div>
-      <h3 id="lbTitle">布景</h3>
-      <div class="sub" id="lbSub">—</div>
-    </div>
-    <div class="btns">
-      <button class="btn pri" id="lbDl">下载 1440×2560</button>
-      <button class="btn legacy-result" id="lbOvl">显示直播安全区 / 界面</button>
-      <button class="btn" id="lbPrompt">查看提示词</button>
-    </div>
-    <div class="promptbox" id="lbPromptBox" style="display:none"></div>
-    <div class="hostbox legacy-result">
-      <div class="hb-h">放入主播 · 看实际开播效果</div>
-      <div class="hb-list" id="hbList"></div>
-      <div class="hb-row"><span>大小</span><input id="hbScale" type="range" min="85" max="115" value="100"><b id="hbScaleV">100%</b></div>
-      <div class="hb-hint">点形象即合成；虚线分别是安全区、头顶留白、脚下地面线。主播位跟着你选的机位走。</div>
-    </div>
+    <h3 id="lbTitle">素材预览</h3>
+    <div class="sub" id="lbSub">1440 × 2560</div>
+    <a class="btn pri" id="lbDl" download>下载原图 PNG</a>
   </div>
 </div>
 
 <div class="toast" id="toast"></div>
 
 <script>
-// 阻止触控板/触屏的横向滑动触发浏览器前进后退
-(function(){
-  try{ history.pushState({guard:1}, "", location.href); }catch(e){}
-  window.addEventListener("popstate", function(){
-    try{ history.pushState({guard:1}, "", location.href); }catch(e){}
-  });
-})();
 const $ = (s) => document.querySelector(s);
-var DRAG = {on:false, off:{goods:{dx:0,dy:0}}};
-var LAYERS = {list:[]};
-function addLayer(src, kind){ return window.__addLayerImpl && window.__addLayerImpl(src, kind); }
-function renderLayers(){ return window.__renderLayersImpl && window.__renderLayersImpl(); }
-function buildOverlays(card, layout, fg){ return window.__buildOverlaysImpl && window.__buildOverlaysImpl(card, layout, fg); }
-const state = { pid:null, purl:null, cat:null, styles:new Set(["premium"]), host:"center", framing:"close", sceneMode:"booth", view:"comp", stickBanner:"", aspect:"portrait", count:1, job:null, timer:null, sceneReference:null, sceneUploading:false, workflow:"layered", jobMode:"layered", generating:false, background:null, backgrounds:[], backgroundUploading:false };
-const PRODUCT_IMAGE_LIMIT=5;
-const OPENAI_SCENE="openai_scene";
-state.productImages=[];
-state.productUploading=false;
-state.openaiSceneReady=null;
-state.runningHubSceneReady=false;
-state.workflowSelected=false;
+const OPENAI_SCENE = "openai_scene";
+const PRODUCT_IMAGE_LIMIT = 5;
+const ACTIVE_JOB_KEY = "ai-scene-active-job";
 
-function isMaterialMode(mode){ return mode==="poster" || mode==="layered" || mode===OPENAI_SCENE; }
-
-function selectWorkflow(mode){
-  const openai=mode===OPENAI_SCENE;
-  const wasOpenai=state.workflow===OPENAI_SCENE;
-  state.workflow=mode;
-  document.body.classList.toggle("material-input", isMaterialMode(mode));
-  document.body.classList.toggle("poster-input", mode==="poster");
-  document.body.classList.toggle("layered-input", mode==="layered");
-  document.body.classList.toggle("openai-input", openai);
-  document.querySelectorAll("#workflow button").forEach(button=>{
-    const selected=button.dataset.mode===mode;
-    button.classList.toggle("on", selected);
-    button.setAttribute("aria-pressed", String(selected));
-  });
-  $("#brandFlow").textContent=openai ? "商品分析 → 背景与透明前景 → 合成预览" : "背景 → 商品前景 → 横幅与贴片 → 完整整图";
-  $("#goLabel").textContent=openai ? "生成直播场景" : isMaterialMode(mode) ? "生成直播素材" : "开始布景";
-  renderProductImages();
-  refreshGo();
-  if(wasOpenai && !openai) loadPoints();
+function saveActiveJob(id) {
+  try {
+    if (id) localStorage.setItem(ACTIVE_JOB_KEY, id);
+    else localStorage.removeItem(ACTIVE_JOB_KEY);
+  } catch {}
+}
+function getActiveJob() {
+  try { return localStorage.getItem(ACTIVE_JOB_KEY); } catch { return null; }
 }
 
-function showResultMode(mode){
-  state.jobMode=mode;
-  document.body.classList.toggle("poster-result", isMaterialMode(mode));
-  document.body.classList.toggle("layered-result", mode==="layered");
-  $("#stTitle").textContent=mode===OPENAI_SCENE ? "直播场景" : isMaterialMode(mode) ? "直播素材" : "布景结果";
-  $("#again").textContent=mode===OPENAI_SCENE ? "重新生成 ↻" : "换一批 ↻";
-}
-
-function showRefWarn(){
-  const rw=$("#refwarn"); if(!rw) return;
-  const c=state.refCheck;
-  if(c && c.ok===false){
-    rw.style.display="block";
-    rw.innerHTML=`<b style="color:#e0a94f">这张商品图可能不合适</b><br>${c.reason||""}<br>
-      <span style="color:#9a958d">${c.advice||"建议换一张背景干净、只含商品的图"}</span>`;
-  } else { rw.style.display="none"; rw.innerHTML=""; }
-}
-function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); clearTimeout(t._t); t._t=setTimeout(()=>t.classList.remove("on"),3600); }
-function fmt(n){ return n==null? "—" : Number(n).toLocaleString("zh-CN",{maximumFractionDigits:0}); }
-
-async function boot(){
-  const m = await (await fetch("/api/meta")).json();
-  state.openaiSceneReady=m.openai_scene_ready===true;
-  state.runningHubSceneReady=m.runninghub_image_ready===true && m.deepseek_plan_ready===true;
-  if(!state.openaiSceneReady && state.runningHubSceneReady && !state.workflowSelected){
-    $("#sceneImageProvider").value="runninghub";
-  }
-  if(state.openaiSceneReady && !state.workflowSelected && !state.pid && !state.productUploading){
-    selectWorkflow(OPENAI_SCENE);
-  }else{
-    refreshGo();
-  }
-  $("#cats").innerHTML = m.categories.map(c=>`<button class="chip" data-cat="${c.id}">${c.label}</button>`).join("");
-  $("#styles").innerHTML = m.styles.map((s,i)=>`<button class="chip${i===0?" on":""}" data-style="${s.id}">${s.label}</button>`).join("");
-  document.querySelectorAll("[data-cat]").forEach(b=>b.onclick=()=>{
-    document.querySelectorAll("[data-cat]").forEach(x=>x.classList.remove("on"));
-    b.classList.add("on"); state.cat=b.dataset.cat; state.manualCat=true; refreshGo();
-  });
-  document.querySelectorAll("[data-style]").forEach(b=>b.onclick=()=>{
-    const v=b.dataset.style;
-    if(state.styles.has(v)){ if(state.styles.size>1){ state.styles.delete(v); b.classList.remove("on"); } }
-    else {
-      if(state.styles.size>=3){ const first=[...state.styles][0]; state.styles.delete(first); document.querySelector(`[data-style="${first}"]`)?.classList.remove("on"); }
-      state.styles.add(v); b.classList.add("on");
-    }
-    state.manualStyle=true; refreshGo();
-  });
-  document.querySelectorAll("#aspects button").forEach(b=>b.onclick=()=>{
-    document.querySelectorAll("#aspects button").forEach(x=>x.classList.remove("on"));
-    b.classList.add("on"); state.aspect=b.dataset.v;
-  });
-  document.querySelectorAll("#hosts button").forEach(b=>b.onclick=()=>{
-    document.querySelectorAll("#hosts button").forEach(x=>x.classList.remove("on"));
-    b.classList.add("on"); state.host=b.dataset.v;
-    if(PV.host) applyPreview();
-  });
-  let assetRequest=0;
-  async function loadAssets(scenePlan,stickerPlan){
-    const id=state.job;
-    if(!id) return;
-    if(state.pendingAssets) return;
-    const request=++assetRequest;
-    const box=$("#assets"); if(box){ box.style.display="block"; }
-    try{
-      const d=await (await fetch("/api/assets/"+id)).json();
-      if(state.job!==id || request!==assetRequest) return;
-      const G=d.scene_mode==="layered" ? [["composites","完整整图"],["backgrounds","原背景"],["foregrounds","透明前景"],
-               ["banners","顶部商品横幅"],["stickers","贴片"],["reference_composites","全能参考融合图"]]
-             : d.scene_mode==="poster" ? [["composites","完整整图"],["backgrounds","海报背景"],["foregrounds","透明前景"],
-               ["stickers","自定义文案贴片"]]
-             : d.scene_mode===OPENAI_SCENE ? [["decorated","含贴片整图"],["backgrounds","背景"],
-               ["foregrounds","透明前景"],["composites","基础合成预览"],["stickers","透明贴片层"]]
-             : [["backgrounds","背景图（整图）"],["layers","分层（背景 / 透明前景）"],
-               ["productshots","商品摆放（堆叠）"],["productcut","商品透明图（PNG）"],
-               ["tablepreviews","贴到台面（预览）"],
-               ["counter","台面（透明 PNG）"],["cands","商品候选（4 张）"],
-               ["stickers","贴片"],["composites","合成图"]];
-      const all=[]; G.forEach(([k])=>{(d[k]||[]).forEach(it=>{
-        if(k==="layers"){ all.push({url:it.bg,name:"bg_"+it.name},{url:it.fg,name:"fg_"+it.name}); }
-        else all.push(it); });});
-      const dlUrl=u=>"/api/download?p="+encodeURIComponent(u.split("?")[0])+"&name="+
-        encodeURIComponent(u.split("?")[0].split("/").pop());
-      if(isMaterialMode(d.scene_mode) && !all.length){ box.style.display="none"; return; }
-      let html=`<div class="hd"><div><h3>全部图片 · ${all.length} 张</h3>
-        <div class="sub">每张都标了「下载」；PNG 以附件形式下载，透明通道不会丢（别用右键另存）</div></div>
-        <button class="allbtn" id="dlAll">全部下载（${all.length}）</button>
-        ${isMaterialMode(d.scene_mode) ? "" : '<button class="allbtn" id="mkSplit" style="margin-left:8px">拆分第 1 张（前景/背景）</button>'}</div>`;
-      for(const [k,label] of G){
-        const arr=d[k]||[]; if(!arr.length) continue;
-        html+=`<div class="agroup"><div class="gt">${label} · ${arr.length}</div><div class="arow">`;
-        for(const it of arr){
-          if(k==="layers"){
-            html+=`<div class="athumb" data-url="${it.bg}">
-              <img src="${it.bg}" loading="lazy">
-              <a class="dlbtn" href="${dlUrl(it.bg)}">↓ 下载</a>
-              <span title="背景 ${it.name}">背景 · ${it.name}</span></div>
-              <div class="athumb" data-url="${it.fg}" style="background:repeating-conic-gradient(#2a2a2e 0 25%,#242428 0 50%) 50%/16px 16px">
-              <img src="${it.fg}" loading="lazy">
-              <a class="dlbtn" href="${dlUrl(it.fg)}">↓ 下载</a>
-              <span title="前景 ${it.name}">前景（透明）· ${it.name}</span></div>`;
-            continue;
-          }
-          html+=`<div class="athumb" data-url="${it.url}">
-            <img src="${it.url}" loading="lazy">
-            <a class="dlbtn" href="${dlUrl(it.url)}">↓ 下载</a>
-            <span title="${it.name}">${it.name}</span></div>`;
-        }
-        html+=`</div></div>`;
-      }
-      box.innerHTML=html;
-      if(d.scene_mode===OPENAI_SCENE){
-        const prompts=[["背景提示词",scenePlan?.background_prompt],["前景提示词",scenePlan?.foreground_prompt],
-          ["贴片提示词",stickerPlan?.prompt]]
-          .filter(([,prompt])=>prompt).map(([label,prompt])=>label+"\n"+prompt);
-        if(prompts.length){
-          const details=document.createElement("details");
-          details.className="asset-prompts";
-          details.innerHTML='<summary>查看生成提示词</summary><div class="promptbox"></div>';
-          details.querySelector(".promptbox").textContent=prompts.join("\n\n");
-          box.append(details);
-        }
-      }
-      document.querySelectorAll("#assets .athumb img").forEach(el=>el.onclick=()=>window.open(el.closest(".athumb").dataset.url,"_blank"));
-      const sp=$("#mkSplit");
-      if(sp) sp.onclick=async()=>{
-        sp.disabled=true; sp.textContent="拆分中…（约 3 分钟）";
-        try{
-          const r=await (await fetch("/api/splitjob",{method:"POST",headers:{"Content-Type":"application/json"},
-            body:JSON.stringify({job_id:state.job,idx:0})})).json();
-          if(r.error){ alert("拆分失败："+r.error); }
-          else { loadAssets(); }
-        }catch(e){ alert("拆分请求失败"); }
-        sp.disabled=false; sp.textContent="拆分第 1 张（前景/背景）";
-      };
-      const dl=$("#dlAll");
-      if(dl) dl.onclick=()=>{ all.forEach((it,i)=>setTimeout(()=>{const a=document.createElement("a");
-        a.href=dlUrl(it.url); a.download=""; document.body.appendChild(a); a.click(); a.remove();}, i*400)); };
-    }catch(e){ console.log("assets error", e); }
-  }
-  function setStage(name, mode){
-    const bar=$("#stages"); if(!bar) return; bar.classList.add("on");
-    const order=state.jobMode==="layered" ? ["bg","fg","stick","comp"] : ["bg","fg","comp","stick"];
-    const idx=order.indexOf(name);
-    bar.querySelectorAll("span").forEach(el=>{
-      const step=order.indexOf(el.dataset.s);
-      el.classList.remove("act","done");
-      if(step<idx) el.classList.add("done");
-      else if(step===idx) el.classList.add(mode==="done"?"done":"act");
-    });
-  }
-  function setBusy(on, title, detail){
-    const b=$("#busy"); if(!b) return;
-    b.classList.toggle("on", !!on);
-    if(title) $("#busyT").textContent=title;
-    if(detail) $("#busyD").textContent=detail;
-  }
-  document.addEventListener("click", async e=>{
-    const b=e.target.closest(".cdl"); if(!b) return;
-    e.stopPropagation();
-    const card=b.closest(".card"); const img=card.querySelector("img"); if(!img) return;
-    let url=img.src.split("?")[0];
-    if(!isMaterialMode(state.jobMode) && LAYERS.list.length && card.dataset.idx!==undefined){
-      try{
-        const body={job_id:state.job, idx:+card.dataset.idx, host:PV.host||"female_sit", scale:1,
-                    guide:false, framing:state.framing, fg:PV.fg, layers:LAYERS.list,
-                    goods:{dx:DRAG.off.goods.dx, dy:DRAG.off.goods.dy}};
-        const d=await (await fetch("/api/compose",{method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify(body)})).json();
-        if(d.url) url=d.url.split("?")[0];
-      }catch(err){}
-    }
-    const a=document.createElement("a"); a.href=url; a.download=url.split("/").pop(); a.click();
-  });
-  const FRAMING_LABEL={close:"中近景",medium:"中景",full:"远景全身"};
-  function fmtTime(ts){
-    if(!ts) return "";
-    const d=new Date(ts*1000), n=new Date();
-    const p=x=>String(x).padStart(2,"0");
-    if(d.toDateString()===n.toDateString()) return `今天 ${p(d.getHours())}:${p(d.getMinutes())}`;
-    return `${d.getMonth()+1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
-  }
-  async function openHistory(){
-    const box=$("#histPanel");
-    if(box.classList.contains("on")){ box.classList.remove("on"); box.style.display="none"; return; }
-    box.style.display="block"; box.scrollIntoView({block:"nearest"});
-    box.classList.add("on"); box.innerHTML='<div class="hh"><span>最近任务</span><span>加载中…</span></div>';
-    let items=[];
-    try{ items=await (await fetch("/api/history")).json(); }catch(e){}
-    if(!items.length){ box.innerHTML='<div class="hh"><span>还没有历史任务</span></div>'; return; }
-    box.innerHTML=`<div class="hh"><span>最近任务 · ${items.length}</span><span>点击查看任务结果</span></div>
-      <div class="hrow">`+items.map(it=>`
-        <div class="hi ${it.id===state.job?"on":""}" data-id="${it.id}">
-          ${it.thumb?`<img src="${it.thumb}" loading="lazy">`:""}
-          <div class="m"><b></b>${fmtTime(it.created)} · ${it.status==="error"?'<span style="color:#e07a5f">生成失败</span>':`${it.images??it.count??0} 张`}
-            ${!isMaterialMode(it.scene_mode)&&it.status!=="error"&&it.has_goods===false?'<span style="color:#e07a5f">· ⚠ 未出商品层</span>':''}
-            <br>${it.scene_mode===OPENAI_SCENE ? (it.image_provider==="runninghub" ? "RunningHub 自动布景" : "OpenAI 自动布景") : it.scene_mode==="layered" ? "自带背景" : it.scene_mode==="poster" ? "自动海报" : (FRAMING_LABEL[it.framing]||"")+" · "+(it.scene_mode==="booth"?"展台":"实景")}</div>
-        </div>`).join("")+`</div>`;
-    box.querySelectorAll(".hi").forEach((el,index)=>{
-      el.querySelector(".m b").textContent=items[index].name || "未命名商品";
-      el.onclick=()=>loadJob(el.dataset.id);
-    });
-  }
-  async function restoreInputs(id){
-    // 把左侧输入参数按历史任务复原
-    let inp=null;
-    try{ inp=await (await fetch("/api/job/"+id+"/input")).json(); }catch(e){}
-    if(!inp || inp.error) return;
-    state.workflowSelected=true;
-    selectWorkflow(isMaterialMode(inp.scene_mode) ? inp.scene_mode : "legacy");
-    if(inp.scene_mode && !isMaterialMode(inp.scene_mode)) state.sceneMode=inp.scene_mode;
-    if(inp.scene_mode===OPENAI_SCENE){
-      $("#sceneImageProvider").value=inp.image_provider==="runninghub" ? "runninghub" : "openai";
-      $("#openaiDisplayLayout").value=inp.display_layout==="fan" ? "fan" : "tiered";
-      $("#openaiSideStickers").checked=inp.stick!==false;
-    }
-    if(inp.scene_mode==="layered"){
-      showBackground(inp.background || null);
-      $("#layeredStickers").checked=!!inp.stick;
-    }
-    showSceneReference(inp.scene_reference || null);
-    if(inp.pid){
-      const images=inp.images || (inp.image ? [inp.image] : []);
-      state.pid = images.length ? inp.pid : null;
-      state.purl = images[0] || null;
-      state.refCheck = null; state.manualCat = false; state.aid = null;
-      state.cat = null; state.analysis = null;
-      state.productImages=images;
-      renderProductImages();
-      if(state.purl) $("#pthumb").src=state.purl;
-      $("#pcardWrap").style.display=state.purl ? "block" : "none";
-      if($("#pname")) $("#pname").textContent = inp.name || "—";
-      if($("#pdesc")) $("#pdesc").textContent = "历史任务";
-      if($("#psw")) $("#psw").innerHTML = "";
-      const rw=$("#refwarn"); if(rw){ rw.style.display="none"; rw.innerHTML=""; }
-    }
-    if($("#fName")) $("#fName").value = inp.name || "";
-    if($("#fPriceMain")) $("#fPriceMain").value = inp.price || "";
-    $("#fExtraCopy").value = inp.extra_copy || "";
-    if($("#fLang") && inp.lang) $("#fLang").value = inp.lang;
-    if(!isMaterialMode(inp.scene_mode) && $("#fStick") && inp.stick!==undefined) $("#fStick").checked = !!inp.stick;
-    if(inp.analysis && inp.scene_mode!==OPENAI_SCENE){
-      state.analysis = inp.analysis;
-      if(inp.category) state.cat = inp.category;
-      applyAnalysis(inp.analysis);
-    } else if(state.pid && !isMaterialMode(inp.scene_mode)){
-      startAnalysis(state.pid);
-    }
-    if(inp.styles && inp.styles.length){
-      state.styles = new Set(inp.styles);
-      document.querySelectorAll("#stylePills button, .pill[data-style]").forEach(b=>{
-        b.classList.toggle("on", state.styles.has(b.dataset.style));
-      });
-    }
-    if(typeof refreshGo==="function") refreshGo();
-  }
-  async function loadJob(id){
-    if(state.productUploading){ toast("商品图正在上传"); return; }
-    $("#histPanel").classList.remove("on"); $("#histPanel").style.display="none";
-    const restoring = restoreInputs(id);
-    const j=await (await fetch("/api/job/"+id)).json();
-    if(!j || !j.id) return;
-    await restoring;
-    clearTimeout(state.timer);
-    state.generating=false; state.pendingAssets=false;
-    state.job=id; state.count=j.count||1; state.aspect=j.aspect||"portrait";
-    showResultMode(j.scene_mode);
-    const emp=$("#empty"); if(emp) emp.style.display="none";
-    const st=$("#status"); if(st) st.style.display="flex";
-    PV.pid=j.product||PV.pid; PV.userSet=false;
-    $("#again").style.display="inline-block";
-    const backgrounds = (j.results||[]).filter(res=>res.url);
-    $("#stages").classList.toggle("on", backgrounds.length>0);
-    document.querySelectorAll("#stages span").forEach(el=>{el.classList.remove("act");el.classList.add("done");});
-    setBusy(false);
-    const grid=$("#grid"); grid.innerHTML="";
-    backgrounds.forEach(res=>{
-      const el=document.createElement("div");
-      el.className="card"+(state.aspect==="landscape"?" land":"");
-      el.dataset.idx=res.index; el.dataset.orig=res.url;
-      el.innerHTML=`<img src="${res.url}"><div class="tag">${res.style_label||""}</div>
-        <div class="time">${Math.round(res.seconds||0)}s</div><button class="cdl" title="下载这张图">↓</button>`;
-      el.onclick=()=>lightbox(res);
-      grid.appendChild(el);
-    });
-    $("#stTitle").textContent = (j.product_name||"历史任务") + (j.scene_mode===OPENAI_SCENE ? " · 直播场景" : isMaterialMode(j.scene_mode) ? " · 直播素材" : " · " + backgrounds.length + " 张");
-    $("#stText").textContent = j.status==="error" ? `生成失败：${j.error||"没有生成可用的布景图"}`
-      : `历史任务 · ${fmtTime(j.finished)} · 用时 ${j.seconds||0}s${j.note ? " · "+j.note : ""}`;
-    $("#stageSub").textContent = j.scene_mode===OPENAI_SCENE && backgrounds.length ? "数字人图层放在背景和透明前景之间"
-      : isMaterialMode(j.scene_mode) && j.scene_mode!==OPENAI_SCENE || backgrounds.length
-        ? "可在素材区下载已生成的图片" : "本次没有生成布景图";
-    $("#stBar").style.width="100%"; $("#stPct").textContent="100%";
-    $("#viewbar").classList.toggle("on", backgrounds.length>0);
-    const dt=$("#dragTip"); if(dt) dt.style.display=backgrounds.length?"block":"none";
-    window.__fgMeta = j.fg;
-    PV.comps = {};
-    if(backgrounds.length && !isMaterialMode(j.scene_mode)){ await renderPvBar(); renderFgBar(j.fg); }
-    refreshGo();
-    loadAssets(j.scene_plan,j.sticker_plan);
-  }
-  // ===== 拖动调整：商品层 + 贴片 =====
-  DRAG.on = true; DRAG.off = {goods:{dx:0,dy:0}};
-  const LAYOUT_DEFAULT = {banner:[0.08,0.012,0.84], price:[0.045,0.845,0.30], promo:[0.70,0.31,0.26]};
-  let _bakeT=null;
-  function scheduleBake(){
-    clearTimeout(_bakeT);
-    _bakeT=setTimeout(async ()=>{
-      const cards=[...document.querySelectorAll(".card")].filter(c=>c.dataset.idx!==undefined);
-      for(const card of cards){
-        try{
-          const body={job_id:state.job, idx:+card.dataset.idx, host:PV.host||"female_sit", scale:1,
-                      guide:false, framing:state.framing, fg:PV.fg, layers:LAYERS.list,
-                      goods:{dx:DRAG.off.goods.dx, dy:DRAG.off.goods.dy}};
-          const d=await (await fetch("/api/compose",{method:"POST",headers:{"Content-Type":"application/json"},
-            body:JSON.stringify(body)})).json();
-          if(d.url){ const img=card.querySelector("img"); if(img) img.src=d.url; }
-        }catch(e){}
-      }
-      loadAssets();
-    }, 700);
-  }
-  function addLayer(src, kind){
-    const d=LAYOUT_DEFAULT[kind]||[0.1,0.1,0.6];
-    LAYERS.list.push({src, kind, x:d[0], y:d[1], w:d[2]});
-    renderLayers();
-  }
-  function renderLayers(){
-    document.querySelectorAll(".card").forEach(card=>{
-      if(card.dataset.idx===undefined) return;
-      card.classList.toggle("dragmode", !!DRAG.on);
-      bindCardDrag(card);
-      card.querySelectorAll(".layerimg").forEach(x=>x.remove());
-      LAYERS.list.forEach((L,li)=>{
-        const im=document.createElement("img");
-        im.className="layerimg"; im.src=L.src; im.dataset.li=li;
-        im.style.left=(L.x*100)+"%"; im.style.top=(L.y*100)+"%"; im.style.width=(L.w*100)+"%";
-        card.appendChild(im);
-        im.addEventListener("pointerdown",e=>{
-          if(!DRAG.on) return;
-          e.preventDefault(); e.stopPropagation();
-          const sx=e.clientX, sy=e.clientY, r=card.getBoundingClientRect();
-          const move=ev=>{
-            im.style.left=((L.x+(ev.clientX-sx)/r.width)*100)+"%";
-            im.style.top=((L.y+(ev.clientY-sy)/r.height)*100)+"%";
-          };
-          const up=ev=>{
-            L.x=Math.min(0.95,Math.max(-0.2,L.x+(ev.clientX-sx)/r.width));
-            L.y=Math.min(0.95,Math.max(-0.2,L.y+(ev.clientY-sy)/r.height));
-            im.style.left=(L.x*100)+"%"; im.style.top=(L.y*100)+"%";
-            window.removeEventListener("pointermove",move); window.removeEventListener("pointerup",up);
-          };
-          window.addEventListener("pointermove",move); window.addEventListener("pointerup",up);
-        });
-      });
-    });
-    const bar=$("#layerbar");
-    if(bar){
-      bar.style.display = LAYERS.list.length? "flex":"none";
-      bar.innerHTML = '<span class="lb">图层 '+LAYERS.list.length+'</span>' + LAYERS.list.map((L,i)=>
-        `<button class="lchip" data-i="${i}">${L.kind} ${i+1} ✕</button>`).join("");
-      bar.querySelectorAll(".lchip").forEach(b=>b.onclick=()=>{LAYERS.list.splice(+b.dataset.i,1); renderLayers();});
-    }
-  }
-  function overlayFor(card, kind, box, url){
-    const d=document.createElement("div");
-    d.className="ovl"; d.dataset.kind=kind; d.dataset.url=url;
-    d.style.left=(box.x*100)+"%"; d.style.top=(box.y*100)+"%";
-    d.style.width=(box.w*100)+"%"; d.style.height=(box.h*100)+"%";
-    card.appendChild(d);
-    d.addEventListener("pointerdown", e=>{
-      if(!DRAG.on) return;
-      e.preventDefault(); e.stopPropagation();
-      const sx=e.clientX, sy=e.clientY, r=card.getBoundingClientRect();
-      const move=ev=>{ d.style.transform=`translate(${ev.clientX-sx}px, ${ev.clientY-sy}px)`; };
-      const up=ev=>{
-        const dx=(ev.clientX-sx)/r.width, dy=(ev.clientY-sy)/r.height;
-        d.style.transform="";
-        if(kind==="goods"){ DRAG.off.goods.dx+=dx; DRAG.off.goods.dy+=dy; }
-        else { const cur=DRAG.off.stick[kind]||[0,0]; DRAG.off.stick[kind]=[cur[0]+dx, cur[1]+dy]; }
-        window.removeEventListener("pointermove",move); window.removeEventListener("pointerup",up);
-        applyPreview();
-      };
-      window.addEventListener("pointermove",move); window.addEventListener("pointerup",up);
-    });
-  }
-  function bindCardDrag(card){
-    if(card.dataset.dragbound) return;
-    card.dataset.dragbound="1";
-    card.addEventListener("click", e=>{ if(card.dataset.justmoved){ e.stopPropagation(); e.preventDefault(); } }, true);
-    card.addEventListener("pointerdown", e=>{
-      if(!DRAG.on) return;
-      if(e.target.closest(".layerimg") || e.target.closest(".cdl") || e.target.closest(".ovl")) return;
-      e.preventDefault();
-      const sx=e.clientX, sy=e.clientY, r=card.getBoundingClientRect();
-      const img=card.querySelector("img");
-      let moved=false;
-      const move=ev=>{
-        if(Math.abs(ev.clientX-sx)+Math.abs(ev.clientY-sy) > 4) moved=true;
-        if(img) img.style.transform=`translate(${ev.clientX-sx}px, ${ev.clientY-sy}px)`;
-      };
-      const up=ev=>{
-        if(img) img.style.transform="";
-        if(moved){ card.dataset.justmoved="1"; setTimeout(()=>delete card.dataset.justmoved, 400); }
-        DRAG.off.goods.dx += (ev.clientX-sx)/r.width;
-        DRAG.off.goods.dy += (ev.clientY-sy)/r.height;
-        window.removeEventListener("pointermove",move);
-        window.removeEventListener("pointerup",up);
-        applyPreview();
-      };
-      window.addEventListener("pointermove",move);
-      window.addEventListener("pointerup",up);
-    });
-  }
-  function buildOverlays(card, layout, fgMeta){
-    if(!layout) return;
-    card.querySelectorAll(".ovl").forEach(x=>x.remove());
-    if(!DRAG.on) return;
-    if(layout.goods && fgMeta && fgMeta.goods) overlayFor(card,"goods",layout.goods,fgMeta.goods);
-    ["banner","price","promo"].forEach(k=>{
-      if(layout[k]) overlayFor(card,k,layout[k],null);
-    });
-  }
-  window.__dragToggle = ()=>{
-    DRAG.on=!DRAG.on;
-    document.querySelectorAll(".card").forEach(c=>c.classList.toggle("dragmode",DRAG.on));
-    $("#dragBtn").classList.toggle("on",DRAG.on);
-    if(DRAG.on) applyPreview(); else document.querySelectorAll(".card .ovl").forEach(x=>x.remove());
-  };
-  window.__addLayer = addLayer; window.__layers = LAYERS;
-  window.__loadJob = loadJob;
-  window.__openHistory = openHistory;
-  window.__addLayerImpl = addLayer;
-  window.__renderLayersImpl = renderLayers;
-  window.__buildOverlaysImpl = buildOverlays;
-  window.setStage = setStage;
-  window.setBusy = setBusy;
-  window.loadAssets = loadAssets;
-  window.openHistory = openHistory;
-  window.loadJob = loadJob;
-  function renderCompliance(rep){
-    const el=$("#stmsg"); if(!el) return;
-    if(!rep){ el.innerHTML=""; return; }
-    const fs=rep.findings||[];
-    if(!fs.length){ el.innerHTML='<div class="ok">✓ 合规预检通过（未发现常见风险词）</div>'; return; }
-    el.innerHTML = fs.slice(0,8).map(f=>
-      `<div class="row ${f.level}"><span class="tag ${f.level==="block"?"b":"w"}">${f.level==="block"?"必改":"注意"}</span>
-       <div><b>${f.field_label}</b>「${f.term}」· ${f.label}<br><span style="color:#9a958d">${f.suggest}</span></div></div>`).join("")
-      + (fs.length>8?`<div style="color:#8d8880">还有 ${fs.length-8} 条…</div>`:"");
-  }
-  $("#btnStick").onclick=async()=>{
-    if(!state.pid) return;
-    const btn=$("#btnStick");
-    btn.disabled=true; btn.textContent="生成中…（3 套，约 2–3 分钟）";
-    $("#stmsg").innerHTML='';
-    $("#stvars").innerHTML='<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
-    try{
-      const r=await fetch("/api/stickers/"+state.pid,{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({lang:$("#fLang").value, price:$("#fPriceMain").value, title:$("#fTitle").value,
-                             subtitle:$("#fSub").value, promo_title:$("#fPromo").value, n:3,
-                             analysis:state.analysis||null})});
-      const d=await r.json();
-      if(!r.ok || d.error==="compliance"){
-        const ps=d.problems||[];
-        $("#stvars").innerHTML="";
-        $("#stmsg").innerHTML = '<div class="row block" style="display:block"><span class="tag b">已拦下</span>'+
-          ps.map(p=>`<div style="margin-top:4px"><b>${p.field}</b>「${p.term}」· ${p.label}<br>
-            <span style="color:#9a958d">${p.suggest}</span></div>`).join("")+'</div>';
-        btn.disabled=false; btn.textContent="重新生成 3 套";
-        setStage("stick","done"); setBusy(false);
-        return;
-      }
-      if(d.generated && d.texts){
-        $("#fTitle").value=d.texts.title||""; $("#fSub").value=d.texts.subtitle||"";
-        $("#fPromo").value=d.texts.promo_title||"";
-        $("#stmsg").innerHTML='<div class="row ok" style="background:rgba(90,160,110,.10);border:1px solid rgba(90,160,110,.3)">'+
-          '<span class="tag" style="background:#5aa06e;color:#fff">按商品生成</span>'+
-          `<div>文案：<b>${d.texts.title||""}</b> / ${d.texts.subtitle||""} / ${d.texts.promo_title||""}<br>`+
-          '<span style="color:#9a958d">不满意可以直接改上面的输入框</span></div></div>';
-      }
-      if(d.adjusted && d.texts){
-        $("#fTitle").value=d.texts.title||""; $("#fSub").value=d.texts.subtitle||"";
-        $("#fPromo").value=d.texts.promo_title||"";
-        $("#stmsg").innerHTML='<div class="row warn"><span class="tag w">已自动改写</span>'+
-          '<div>文案含有不符合所选语言或合规要求的内容，已自动改为：<br>'+
-          `<b>${d.texts.title||""}</b> / ${d.texts.subtitle||""} / ${d.texts.promo_title||""}</div></div>`;
-      }
-      // 轮询进度
-      const tid=d.task_id; let task=null; const t0=Date.now();
-      while(true){
-        await new Promise(res=>setTimeout(res,2000));
-        if(Date.now()-t0 > 480000){ task={status:"error",error:"timeout",variants:[],pieces:{}}; break; }
-        try{ task=await (await fetch("/api/stickers/task/"+tid)).json(); }catch(e){ continue; }
-        if(!task || task.error || task.status===undefined && !task.total){
-          task={status:"error",error:"not found",variants:[],pieces:{}}; break;
-        }
-        const pct=Math.min(100, Math.round((task.done||0)/(task.total||1)*100));
-        $("#stprog").style.display="block";
-        $("#stprogBar").style.width=pct+"%";
-        $("#stprogText").textContent=`贴片生成中 ${task.done||0}/${task.total||0} · ${task.stage||"准备"} · ${pct}%`;
-        $("#stvars").innerHTML='<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
-        if(task.status==="done"||task.status==="error") break;
-      }
-      $("#stprog").style.display="none";
-      const d2={variants:task?task.variants:[], pieces:(task&&task.pieces)||{}, compliance:task?task.compliance:null};
-      const vs=(d2.variants||[]).map(v=>({url:v.url+"?v="+Date.now()}));
-      // 等所有缩略图都加载完再一起显示
-      await Promise.all(vs.map(v=>new Promise(res=>{const im=new Image(); im.onload=im.onerror=res; im.src=v.url;})));
-      $("#stvars").innerHTML=vs.map((v,i)=>
-        `<div class="sv" data-url="${v.url}"><img src="${v.url}"><span class="plus" data-i="${i}">＋</span>
-          <button class="addbtn" data-i="${i}">＋ 加入画面</button><i>方案 ${i+1}</i></div>`).join("");
-      document.querySelectorAll("#stvars .plus, #stvars .addbtn").forEach(b=>b.onclick=(ev)=>{
-        ev.stopPropagation(); const i=+b.dataset.i; addLayer(vs[i].url,"banner");
-      });
-      document.querySelectorAll("#stvars .sv").forEach(el=>el.onclick=()=>{
-        document.querySelectorAll("#stvars .sv").forEach(x=>x.classList.remove("on"));
-        el.classList.add("on"); addLayer(el.dataset.url,"banner");
-      });
-      const pb=$("#piecebar");
-      if(pb){
-        const ps=[["price","价签",d2.pieces&&d2.pieces.price],["promo","宣传卡",d2.pieces&&d2.pieces.promo]].filter(x=>x[2]);
-        pb.style.display = ps.length? "flex":"none";
-        pb.innerHTML = ps.map(([k,label,u])=>`<div class="pc" data-src="${u}" data-kind="${k}">
-          <img src="${u}"><span>＋ ${label}</span></div>`).join("");
-        pb.querySelectorAll(".pc").forEach(el=>el.onclick=()=>addLayer(el.dataset.src, el.dataset.kind));
-      }
-      state.pendingAssets=false; loadAssets(); setTimeout(loadAssets, 2000);
-      if(!LAYERS.list.length && vs.length){ addLayer(vs[0].url,"banner");
-        if(d2.pieces&&d2.pieces.price) addLayer(d2.pieces.price,"price");
-        if(d2.pieces&&d2.pieces.promo) addLayer(d2.pieces.promo,"promo"); }
-      renderLayers();
-      const hint=$("#stHint"); if(hint) hint.style.display="block";
-      if(!d.adjusted) renderCompliance(d2.compliance);
-    }catch(e){
-      $("#stvars").innerHTML=''; $("#stmsg").innerHTML='<div class="row warn"><span class="tag w">失败</span><div>贴片生成失败，请重试</div></div>';
-      setStage("stick","done"); setBusy(false);
-    }
-    btn.disabled=false; btn.textContent="重新生成 3 套";
-    setStage("stick","done"); setBusy(false);
-  };
-  document.querySelectorAll("#scenemode button").forEach(b=>b.onclick=()=>{
-    document.querySelectorAll("#scenemode button").forEach(x=>x.classList.remove("on"));
-    b.classList.add("on"); state.sceneMode=b.dataset.v;
-  });
-  document.querySelectorAll("#framing button").forEach(b=>b.onclick=()=>{
-    document.querySelectorAll("#framing button").forEach(x=>x.classList.remove("on"));
-    b.classList.add("on"); state.framing=b.dataset.v;
-    if(PV.host) applyPreview();
-  });
-  document.querySelectorAll("#count button").forEach(b=>b.onclick=()=>{
-    document.querySelectorAll("#count button").forEach(x=>x.classList.remove("on"));
-    b.classList.add("on"); state.count=+b.dataset.n;
-  });
-  loadPoints(); loadHosts();
-  $("#histBtn").onclick=openHistory;
-  $("#dragBtn").onclick=window.__dragToggle;
-  const nx=$("#nudgeX"), ny=$("#nudgeY");
-  if(nx) nx.oninput=()=>{ DRAG.off.goods.dx=+nx.value/100; applyPreview(); };
-  if(ny) ny.oninput=()=>{ DRAG.off.goods.dy=+ny.value/100; applyPreview(); };
-  $("#dragBtn").classList.add("on");
-  const LANGS = [["zh","中文 · 汉语"],["zh-TW","繁體中文 · 东亚"],["ja","日本語 · 日语/东亚"],["ko","한국어 · 韩语/东亚"],
-    ["en","English · 英文"],["sg","Singapore · 新加坡语"],["vi","Tiếng Việt · 越南语"],["th","ไทย · 泰语"],
-    ["ms","Bahasa Melayu · 马来语"],["id","Bahasa Indonesia · 印尼语/东南亚"],["fil","Filipino / Taglish · 菲律宾语"],
-    ["km","ភាសាខ្មែរ · 柬埔寨语/东南亚"],["my","မြန်မာ · 缅甸语/东南亚"],["lo","ລາວ · 老挝语/东南亚"],
-    ["ru","Русский · 俄语"],["de","Deutsch · 德语"],["it","Italiano · 意大利语"],
-    ["ar","العربية · 阿拉伯语"],["fr","Français · 法语"],["pt","Português · 葡萄牙语"],["es","Español · 西班牙语"]];
-  $("#fLang").innerHTML = LANGS.map(([c,l])=>`<option value="${c}"${c==="zh"?" selected":""}>${l}</option>`).join("");
-  // 切换语言时清空手填文案，避免旧语言（如中文）的文案覆盖新语言默认值
-  $("#fLang").onchange=()=>{
-    $("#fTitle").value=""; $("#fSub").value=""; $("#fPromo").value="";
-    $("#fTitle").placeholder="横幅大标题（留空用该语言默认值）";
-    $("#stvars").innerHTML=""; $("#piecebar").innerHTML=""; $("#stHint").style.display="none";
-    if(state.workflow==="legacy"){
-      toast("已切换到 "+$("#fLang").selectedOptions[0].textContent+"，请重新生成贴片");
-    }
-  };
-  document.querySelectorAll("#viewbar [data-view]").forEach(b=>b.onclick=()=>{
-    document.querySelectorAll("#viewbar [data-view]").forEach(x=>x.classList.remove("on"));
-    b.classList.add("on"); state.view=b.dataset.view; applyPreview();
-  });
-  $("#hbScale").oninput=()=>{ $("#hbScaleV").textContent=$("#hbScale").value+"%"; };
-  $("#hbScale").onchange=()=>{ if(state.hostId) composePreview(); };
-}
-
-async function loadPoints(){
-  if(state.workflow===OPENAI_SCENE) return;
-  try{ const r=await fetch("/api/points"); if(r.ok){ const d=await r.json(); $("#pts").textContent=fmt(d.remainPoint); } }catch(e){}
-}
-
-const drop=$("#drop"), file=$("#file");
-drop.onclick=()=>file.click();
-file.onchange=()=>{
-  const selected=Array.from(file.files);
-  file.value="";
-  if(selected.length) upload(selected);
+const state = {
+  pid: null,
+  productImages: [],
+  productUploading: false,
+  openaiSceneReady: null,
+  runningHubSceneReady: false,
+  job: null,
+  timer: null,
+  generating: false,
+  cancelled: false,
+  assetStage: null,
 };
-["dragover","dragenter"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add("drag")}));
-["dragleave","drop"].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove("drag")}));
-drop.addEventListener("drop",ev=>{ const fs=ev.dataTransfer.files; if(fs && fs.length) upload(fs); });
 
-function renderProductImages(){
-  const images=state.productImages;
-  const limit=PRODUCT_IMAGE_LIMIT;
-  const thumbs=images.map((url,index)=>{
-    const image=document.createElement("img");
-    image.src=url;
-    image.alt=`商品图 ${index+1}`;
-    return image;
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.add("on");
+  clearTimeout(t._t);
+  t._t = setTimeout(() => t.classList.remove("on"), 3600);
+}
+
+function fmt(n) {
+  return n == null ? "—" : Number(n).toLocaleString("zh-CN", { maximumFractionDigits: 0 });
+}
+
+function fmtTime(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), n = new Date();
+  const p = x => String(x).padStart(2, "0");
+  if (d.toDateString() === n.toDateString()) return `今天 ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function dlUrl(url) {
+  const clean = url.split("?")[0];
+  return "/api/download?p=" + encodeURIComponent(clean) + "&name=" + encodeURIComponent(clean.split("/").pop());
+}
+
+function sceneProviderReady() {
+  return $("#sceneImageProvider").value === "runninghub" ? state.runningHubSceneReady : state.openaiSceneReady;
+}
+
+async function loadPoints() {
+  const show = $("#sceneImageProvider").value === "runninghub" && state.runningHubSceneReady;
+  $("#rhStatus").hidden = !show;
+  if (!show) return;
+  try {
+    const r = await fetch("/api/points");
+    if (r.ok) {
+      const d = await r.json();
+      $("#pts").textContent = fmt(d.remainPoint);
+    }
+  } catch {}
+}
+
+function refreshGo() {
+  const count = state.productImages.length;
+  const ready = sceneProviderReady() === true;
+  const runningHub = $("#sceneImageProvider").value === "runninghub";
+  $("#openaiLayoutOptions").hidden = count > 1;
+  $("#openaiSceneHint").textContent = state.openaiSceneReady === null ? "正在检查服务端配置…"
+    : !ready ? (runningHub ? "请在服务端配置 RH_API_KEY 和 DEEPSEEK_API_KEY。" : "请在服务端配置 OPENAI_API_KEY。")
+    : count > 1 ? "每张图作为一种商品，自动设计同一展台上的多商品自由陈列。"
+    : "支持上传 1–5 张商品图，单图可选择阶梯错层或扇形陈列。";
+  $("#go").disabled = state.productUploading || state.generating || !ready || !state.pid || !count;
+  $("#goK").textContent = state.productUploading ? "上传中…"
+    : state.generating ? "生成中…"
+    : !ready ? "等待服务端配置"
+    : count > 1 ? "多商品 · 自由陈列"
+    : count === 1 ? ($("#openaiDisplayLayout").value === "fan" ? "单商品 · 扇形陈列" : "单商品 · 阶梯错层")
+    : "请上传商品图";
+}
+
+function renderProductImages() {
+  const images = state.productImages;
+  const thumbs = images.map((url, idx) => {
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = `商品图 ${idx + 1}`;
+    return img;
   });
   $("#productImages").replaceChildren(...thumbs);
+  const drop = $("#drop");
   drop.classList.toggle("has-images", !!images.length);
-  drop.disabled=state.productUploading || images.length>=limit;
-  $("#dropLabel").textContent=images.length>=limit ? "已达到上传上限"
+  drop.disabled = state.productUploading || images.length >= PRODUCT_IMAGE_LIMIT;
+  $("#dropLabel").textContent = images.length >= PRODUCT_IMAGE_LIMIT ? "已达到上传上限"
     : images.length ? "继续添加商品图" : "选择或拖入商品图，可多选";
-  $("#upHint").textContent=state.productUploading ? "正在上传…" : images.length
-    ? `已上传 ${images.length} / ${limit} 张` : `最多 ${limit} 张`;
-  $("#resetProduct").hidden=!images.length;
-  $("#resetProduct").disabled=state.productUploading;
+  $("#upHint").textContent = state.productUploading ? "正在上传…"
+    : images.length ? `已上传 ${images.length} / ${PRODUCT_IMAGE_LIMIT} 张` : `最多 ${PRODUCT_IMAGE_LIMIT} 张`;
+  $("#resetProduct").hidden = !images.length;
+  $("#resetProduct").disabled = state.productUploading;
 }
 
-$("#resetProduct").onclick=()=>{
-  state.pid=null; state.purl=null; state.productImages=[]; state.refCheck=null;
-  state.cat=null; state.aid=null; state.analysis=null;
-  $("#ana").classList.remove("on");
-  $("#pcardWrap").style.display="none";
-  $("#stageSub").textContent="上传商品图后开始生成";
-  showRefWarn();
-  renderProductImages();
-  refreshGo();
-};
-
-function showSceneReference(reference){
-  state.sceneReference = reference;
-  const thumb = $("#sceneRefThumb");
-  thumb.hidden = !reference;
-  if(reference) thumb.src = reference.url;
-  else thumb.removeAttribute("src");
-  const pick = $("#sceneRefPick");
-  pick.textContent = reference ? "更换" : "上传";
-  pick.setAttribute("aria-label", reference ? "更换参考场景图" : "上传参考场景图");
-  $("#sceneRefClear").hidden = !reference;
-  $("#sceneRefHint").textContent = reference ? "已添加布景参考" : "上传一张直播间截图，参考布景和灯光";
+function setStage(name, mode) {
+  const bar = $("#stages");
+  bar.classList.add("on");
+  const order = ["bg", "fg", "comp", "stick"];
+  const idx = order.indexOf(name);
+  bar.querySelectorAll("span").forEach(el => {
+    const step = order.indexOf(el.dataset.s);
+    el.classList.remove("act", "done");
+    if (step < idx) el.classList.add("done");
+    else if (step === idx) el.classList.add(mode === "done" ? "done" : "act");
+  });
 }
 
-function showBackground(background){
-  state.background=background;
-  const thumb=$("#backgroundThumb");
-  thumb.hidden=!background;
-  if(background) thumb.src=background.url;
-  else thumb.removeAttribute("src");
-  $("#backgroundSelect").value=background?.id || "";
-  $("#backgroundHint").textContent=background ? "已保存到本机，可在后续任务中复用" : "上传的图片将保存在本机";
-  refreshGo();
+function openLightbox(url, title) {
+  $("#lbImg").src = url;
+  $("#lbTitle").textContent = title || "素材预览";
+  $("#lbDl").href = dlUrl(url);
+  $("#lb").classList.add("on");
 }
 
-function renderBackgrounds(selected){
-  const select=$("#backgroundSelect");
-  select.replaceChildren(new Option("选择已保存的背景", ""));
-  for(const item of state.backgrounds) select.add(new Option(item.name, item.id));
-  showBackground(selected);
-}
+let assetRequest = 0;
+async function loadAssets(scenePlan, stickerPlan, isDone = false) {
+  const id = state.job;
+  if (!id) return;
+  const req = ++assetRequest;
+  const box = $("#assets");
+  try {
+    const d = await (await fetch("/api/assets/" + id)).json();
+    if (state.job !== id || req !== assetRequest) return;
+    const groups = [
+      ["decorated", "含贴片整图", false],
+      ["backgrounds", "海报背景", false],
+      ["foregrounds", "透明商品前景", true],
+      ["composites", "基础合成预览", false],
+      ["stickers", "透明贴片层", true],
+    ];
+    const all = [];
+    groups.forEach(([k]) => (d[k] || []).forEach(it => all.push(it)));
+    if (!all.length) {
+      box.style.display = "none";
+      return;
+    }
+    box.style.display = "block";
+    $("#empty").style.display = "none";
 
-async function loadBackgrounds(){
-  try{
-    const response=await fetch("/api/backgrounds");
-    if(!response.ok) throw new Error();
-    const backgrounds=await response.json();
-    const entries=new Map([...state.backgrounds, ...backgrounds].map(item=>[item.id, item]));
-    state.backgrounds=[...entries.values()];
-    renderBackgrounds(state.background || state.backgrounds[0] || null);
-  }catch(e){
-    if(!state.background) $("#backgroundHint").textContent="暂时无法读取已保存的背景，仍可上传";
+    let html = `<div class="hd">
+      <div>
+        <h3>已生成素材 · ${all.length} 张</h3>
+        <div class="sub">PNG 以附件下载保留完整透明通道；数字人叠加顺序：海报背景 → 数字人 → 透明商品前景 → 透明贴片层</div>
+      </div>
+      <div class="hd-actions">
+        ${isDone ? `<a class="again accent" href="/sticker-studio?kit=scene/${encodeURIComponent(id)}">去贴片工坊自由搭配 →</a>` : ""}
+        <button class="allbtn" id="dlAll" type="button">全部下载（${all.length}）</button>
+      </div>
+    </div>`;
+
+    for (const [k, label, checker] of groups) {
+      const arr = d[k] || [];
+      if (!arr.length) continue;
+      html += `<div class="agroup"><div class="gt">${label} · ${arr.length}</div><div class="arow">`;
+      for (const it of arr) {
+        html += `<div class="athumb${checker ? " checker" : ""}" data-url="${it.url}" data-label="${label}">
+          <img src="${it.url}" loading="lazy" alt="${label}">
+          <div class="bar-foot">
+            <span title="${it.name}">${it.name}</span>
+            <a class="dlbtn" href="${dlUrl(it.url)}">↓ 下载</a>
+          </div>
+        </div>`;
+      }
+      html += `</div></div>`;
+    }
+    box.innerHTML = html;
+
+    const prompts = [
+      ["背景提示词", scenePlan?.background_prompt],
+      ["前景提示词", scenePlan?.foreground_prompt],
+      ["贴片提示词", stickerPlan?.prompt],
+    ].filter(([, p]) => p).map(([label, p]) => label + "\n" + p);
+    if (prompts.length) {
+      const details = document.createElement("details");
+      details.className = "asset-prompts";
+      details.innerHTML = '<summary>查看生成提示词</summary><div class="promptbox"></div>';
+      details.querySelector(".promptbox").textContent = prompts.join("\n\n");
+      box.append(details);
+    }
+
+    box.querySelectorAll(".athumb img").forEach(img => {
+      img.onclick = () => {
+        const card = img.closest(".athumb");
+        openLightbox(card.dataset.url, card.dataset.label);
+      };
+    });
+    const dlAll = $("#dlAll");
+    if (dlAll) {
+      dlAll.onclick = () => {
+        all.forEach((it, i) => setTimeout(() => {
+          const a = document.createElement("a");
+          a.href = dlUrl(it.url);
+          a.download = "";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        }, i * 350));
+      };
+    }
+  } catch (e) {
+    console.log("assets error", e);
   }
 }
 
-$("#backgroundSelect").onchange=event=>{
-  showBackground(state.backgrounds.find(item=>item.id===event.target.value) || null);
-};
-const backgroundFile=$("#backgroundFile");
-$("#backgroundPick").onclick=()=>backgroundFile.click();
-backgroundFile.onchange=async()=>{
-  const selected=backgroundFile.files[0];
-  if(!selected) return;
-  backgroundFile.value="";
-  state.backgroundUploading=true;
-  $("#backgroundPick").disabled=true;
-  $("#backgroundSelect").disabled=true;
-  $("#backgroundHint").textContent="正在保存背景…";
-  refreshGo();
-  const body=new FormData();
-  body.append("file", selected);
-  try{
-    const response=await fetch("/api/backgrounds", {method:"POST", body});
-    const item=await response.json();
-    if(!response.ok) throw new Error(item.error || "背景上传失败");
-    state.backgrounds=[item, ...state.backgrounds.filter(saved=>saved.id!==item.id)];
-    renderBackgrounds(item);
-  }catch(e){
-    showBackground(state.background);
-    toast(e.message);
-  }finally{
-    state.backgroundUploading=false;
-    $("#backgroundPick").disabled=false;
-    $("#backgroundSelect").disabled=false;
-    refreshGo();
-  }
-};
-
-const sceneFile = $("#sceneRefFile");
-$("#sceneRefPick").onclick = () => sceneFile.click();
-$("#sceneRefClear").onclick = () => showSceneReference(null);
-sceneFile.onchange = async () => {
-  const selected = sceneFile.files[0];
-  if(!selected) return;
-  sceneFile.value = "";
-  state.sceneUploading = true;
-  $("#sceneRefPick").disabled = $("#sceneRefClear").disabled = true;
-  $("#sceneRefHint").textContent = "正在上传参考场景图…";
-  const body = new FormData();
-  body.append("file", selected);
-  try{
-    const response = await fetch("/api/scene-reference", {method:"POST", body});
-    const reference = await response.json();
-    if(!response.ok) throw new Error(reference.error || "参考场景图上传失败");
-    showSceneReference(reference);
-  }catch(e){
-    showSceneReference(state.sceneReference);
-    toast(e.message);
-  }finally{
-    state.sceneUploading = false;
-    $("#sceneRefPick").disabled = $("#sceneRefClear").disabled = false;
-  }
-};
-
-async function upload(files){
-  if(state.productUploading) return;
-  const selected=Array.from(files);
-  const openai=state.workflow===OPENAI_SCENE;
-  const remaining=PRODUCT_IMAGE_LIMIT-state.productImages.length;
-  if(selected.length>remaining){
+async function upload(files) {
+  if (state.productUploading) return;
+  const selected = Array.from(files);
+  const remaining = PRODUCT_IMAGE_LIMIT - state.productImages.length;
+  if (selected.length > remaining) {
     toast(remaining ? `这组还可以添加 ${remaining} 张商品图` : "每组最多上传 5 张商品图");
     return;
   }
-  const fd=new FormData();
-  selected.forEach(image=>fd.append("files", image));
-  if(openai) fd.append("scene_mode", OPENAI_SCENE);
-  if(state.pid) fd.append("previous_id", state.pid);
-  state.productUploading=true;
+  const fd = new FormData();
+  selected.forEach(img => fd.append("files", img));
+  fd.append("scene_mode", OPENAI_SCENE);
+  if (state.pid) fd.append("previous_id", state.pid);
+  state.productUploading = true;
   renderProductImages();
   refreshGo();
-  let d;
-  try{
-    const r=await fetch("/api/upload",{method:"POST",body:fd});
-    d=await r.json();
-    if(!r.ok || !d.id) throw new Error(d.error || "商品图上传失败");
-    if(!Array.isArray(d.urls)) throw new Error("请重启服务以启用多图上传");
-  }catch(e){
-    state.productUploading=false;
+  try {
+    const r = await fetch("/api/upload", { method: "POST", body: fd });
+    const d = await r.json();
+    if (!r.ok || !d.id) throw new Error(d.error || "商品图上传失败");
+    state.pid = d.id;
+    state.productImages = Array.isArray(d.urls) ? d.urls : [d.url];
+    $("#stageSub").textContent = `已上传 ${state.productImages.length} 张商品图，点击左侧「生成直播场景」开始`;
+  } catch (e) {
+    toast("上传失败：" + e.message);
+  } finally {
+    state.productUploading = false;
     renderProductImages();
     refreshGo();
-    toast("上传失败："+e.message);
+  }
+}
+
+async function openHistory() {
+  const box = $("#histPanel");
+  if (box.classList.contains("on")) {
+    box.classList.remove("on");
     return;
   }
+  box.classList.add("on");
+  box.innerHTML = '<div class="hh"><span>最近 AI 自动布景任务</span><span>加载中…</span></div>';
+  let items = [];
+  try {
+    const all = await (await fetch("/api/history")).json();
+    items = all.filter(it => it.scene_mode === OPENAI_SCENE);
+  } catch {}
+  if (!items.length) {
+    box.innerHTML = '<div class="hh"><span>还没有 AI 自动布景历史任务</span></div>';
+    return;
+  }
+  box.innerHTML = `<div class="hh"><span>最近 AI 自动布景任务 · ${items.length}</span><span>点击加载结果</span></div>
+    <div class="hrow">` + items.map(it => `
+      <div class="hi ${it.id === state.job ? "on" : ""}" data-id="${it.id}">
+        ${it.thumb ? `<img src="${it.thumb}" loading="lazy">` : ""}
+        <div class="m">
+          <b></b>
+          ${fmtTime(it.created)} · ${it.status === "error" ? '<span style="color:#e07a5f">生成失败</span>' : "已完成"}
+          <br>${it.image_provider === "runninghub" ? "RunningHub + DeepSeek" : "OpenAI"}
+        </div>
+      </div>`).join("") + `</div>`;
+  box.querySelectorAll(".hi").forEach((el, idx) => {
+    el.querySelector(".m b").textContent = items[idx].name || "未命名商品";
+    el.onclick = () => loadJob(el.dataset.id);
+  });
+}
 
-  state.pid=d.id; state.purl=d.url; state.refCheck=d.check||null; showRefWarn(); state.cat=null; state.manualCat=false; state.manualStyle=false; state.aid=null;
-  state.productImages=d.urls;
-  state.productUploading=false;
+async function restoreInputs(id) {
+  try {
+    const inp = await (await fetch("/api/job/" + id + "/input")).json();
+    if (!inp || inp.error) return;
+    $("#sceneImageProvider").value = inp.image_provider === "runninghub" ? "runninghub" : "openai";
+    $("#openaiDisplayLayout").value = inp.display_layout === "fan" ? "fan" : "tiered";
+    $("#openaiSideStickers").checked = inp.stick !== false;
+    if (inp.pid) {
+      const images = inp.images || (inp.image ? [inp.image] : []);
+      state.pid = images.length ? inp.pid : null;
+      state.productImages = images;
+      renderProductImages();
+    }
+    loadPoints();
+    refreshGo();
+  } catch {}
+}
+
+async function loadJob(id) {
+  if (state.productUploading) {
+    toast("商品图正在上传");
+    return;
+  }
+  $("#histPanel").classList.remove("on");
+  const restoring = restoreInputs(id);
+  const j = await (await fetch("/api/job/" + id)).json();
+  if (!j || !j.id) return;
+  await restoring;
+  clearTimeout(state.timer);
+  state.generating = false;
+  state.job = id;
+  $("#empty").style.display = "none";
+  $("#status").style.display = "flex";
+  $("#again").style.display = "inline-block";
+  $("#cancelBtn").style.display = "none";
+  $("#stTitle").textContent = (j.product_name || "历史任务") + " · AI 自动布景";
+  $("#stText").textContent = j.status === "error"
+    ? `生成失败：${j.error || "没有生成可用素材"}`
+    : `历史任务 · ${fmtTime(j.finished)} · 用时 ${j.seconds || 0}s${j.note ? " · " + j.note : ""}`;
+  $("#stageSub").textContent = j.status === "done"
+    ? "数字人图层放在海报背景和透明前景之间；也可以直接去贴片工坊自由搭配"
+    : "本次任务未完成";
+  $("#stBar").style.width = j.status === "done" ? "100%" : (j.progress || 0) + "%";
+  $("#stPct").textContent = j.status === "done" ? "100%" : (j.progress || 0) + "%";
+  if (j.status === "done") {
+    setStage("stick", "done");
+  } else {
+    $("#stages").classList.remove("on");
+  }
+  refreshGo();
+  loadAssets(j.scene_plan, j.sticker_plan, j.status === "done");
+}
+
+async function poll() {
+  clearTimeout(state.timer);
+  const id = state.job;
+  let j;
+  try {
+    const r = await fetch("/api/job/" + id);
+    j = await r.json();
+    if (!r.ok) throw new Error(j.error || "无法读取任务状态");
+  } catch {
+    if (state.job !== id) return;
+    $("#stText").textContent = "任务状态暂时不可用，正在重试…";
+    state.timer = setTimeout(poll, 2500);
+    return;
+  }
+  if (state.job !== id) return;
+  const pct = j.progress || 0;
+  const running = j.status === "queued" || j.status === "running";
+  $("#stBar").style.width = pct + "%";
+  $("#stPct").textContent = pct + "%";
+  if (running) {
+    setStage(j.stage_key || "bg", "act");
+    $("#stText").textContent = state.cancelled ? "正在停止…" : (j.stage || "排队中…");
+    if (j.stage_key === "stick" && state.assetStage !== "stick") {
+      state.assetStage = "stick";
+      $("#stageSub").textContent = "基础素材已就绪，正在生成左右竖版贴片…";
+      loadAssets(j.scene_plan, j.sticker_plan, false);
+    }
+    state.timer = setTimeout(poll, 2500);
+    return;
+  }
+  state.generating = false;
+  if (getActiveJob() === id) saveActiveJob(null);
+  $("#cancelBtn").style.display = "none";
+  if (j.status === "done") {
+    setStage(j.stick === false ? "comp" : "stick", "done");
+    $("#stTitle").textContent = (j.product_name || "AI 自动布景") + " · 已完成";
+    $("#stText").textContent = `完成 · 用时 ${j.seconds || 0}s${j.note ? " · " + j.note : ""}`;
+    $("#stageSub").textContent = "已自动收录到「直播间贴片素材 → AI自动布景」素材库";
+  } else {
+    $("#stText").textContent = j.status === "cancelled" ? "已取消" : (j.error || "生成失败");
+    $("#stageSub").textContent = "本次未生成完整场景";
+  }
+  $("#again").style.display = "inline-block";
+  refreshGo();
+  loadPoints();
+  loadAssets(j.scene_plan, j.sticker_plan, j.status === "done");
+}
+
+// Event wiring
+const drop = $("#drop"), file = $("#file");
+drop.onclick = () => file.click();
+file.onchange = () => {
+  const selected = Array.from(file.files);
+  file.value = "";
+  if (selected.length) upload(selected);
+};
+["dragover", "dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("drag"); }));
+["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("drag"); }));
+drop.addEventListener("drop", e => {
+  const fs = e.dataTransfer.files;
+  if (fs && fs.length) upload(fs);
+});
+
+$("#resetProduct").onclick = () => {
+  state.pid = null;
+  state.productImages = [];
+  $("#stageSub").textContent = "上传 1–5 张商品图后开始生成";
   renderProductImages();
-  $("#pcardWrap").style.display="none";
-  document.querySelectorAll("[data-cat]").forEach(x=>x.classList.remove("on"));
-  state.analysis=null;
-  if(isMaterialMode(state.workflow)){
-    $("#ana").classList.remove("on");
-    $("#stageSub").textContent=state.workflow===OPENAI_SCENE ? "商品图已上传"
-      : state.workflow==="layered" && !state.background ? "商品图已上传，请选择背景" : "商品图已上传，可以生成直播素材";
+  refreshGo();
+};
+
+$("#sceneImageProvider").onchange = () => {
+  loadPoints();
+  refreshGo();
+};
+$("#openaiDisplayLayout").onchange = refreshGo;
+$("#histBtn").onclick = openHistory;
+$("#again").onclick = () => { if (!$("#go").disabled) $("#go").click(); };
+
+$("#cancelBtn").onclick = async () => {
+  const b = $("#cancelBtn");
+  b.disabled = true;
+  b.textContent = "正在停止…";
+  state.cancelled = true;
+  try { if (state.job) await fetch("/api/cancel/" + state.job, { method: "POST" }); } catch {}
+};
+
+$("#go").onclick = async () => {
+  if (!sceneProviderReady() || !state.pid || !state.productImages.length) return;
+  state.generating = true;
+  state.cancelled = false;
+  state.assetStage = null;
+  $("#go").disabled = true;
+  $("#goK").textContent = "提交中…";
+  $("#empty").style.display = "none";
+  $("#assets").style.display = "none";
+  $("#assets").innerHTML = "";
+  $("#histPanel").classList.remove("on");
+  try {
+    const r = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: state.pid,
+        scene_mode: OPENAI_SCENE,
+        image_provider: $("#sceneImageProvider").value,
+        display_layout: state.productImages.length > 1 ? "mixed" : $("#openaiDisplayLayout").value,
+        stick: $("#openaiSideStickers").checked,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || "提交失败");
+    state.job = d.job_id;
+    saveActiveJob(d.job_id);
+  } catch (e) {
+    state.generating = false;
+    toast(e.message);
     refreshGo();
     return;
   }
-  $("#go").disabled=true; $("#goK").textContent="分析中…（也可以先手动选品类）";
-  $("#stageSub").textContent="已上传，正在分析商品气质…";
-  startAnalysis(d.id);
-}
-
-async function startAnalysis(pid){
-  $("#ana").classList.add("on");
-  $("#anaSteps").innerHTML=`<span class="s run"><i></i>读图分析</span>`;
-  $("#anaBar").style.width="6%"; $("#anaPct").textContent="6%";
-  try{
-    const r=await fetch("/api/analyze",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id:pid})});
-    const {analysis_id}=await r.json();
-    if(state.pid!==pid) return;
-    state.aid=analysis_id; pollAnalysis();
-  }catch(e){ if(state.pid===pid){ toast("分析启动失败"); $("#ana").classList.remove("on"); refreshGo(); } }
-}
-
-async function pollAnalysis(){
-  const aid=state.aid; if(!aid) return;
-  let j;
-  try{ j=await (await fetch("/api/analyze/"+aid)).json(); }catch(e){ return setTimeout(pollAnalysis,900); }
-  if(state.aid!==aid) return;
-  $("#anaBar").style.width=(j.progress||0)+"%"; $("#anaPct").textContent=(j.progress||0)+"%";
-  if(j.steps && j.steps.length){
-    $("#anaSteps").innerHTML=j.steps.map(st=>{
-      const cls = st.status==="done"?"done":st.status==="failed"?"failed":"run";
-      return `<span class="s ${cls}"><i></i>${st.label}</span>`;
-    }).join("");
-  }
-  if(j.status==="done"){ applyAnalysis(j.result); }
-  else setTimeout(pollAnalysis,500);
-}
-
-function applyAnalysis(a){
-  state.analysis=a;
-  $("#anaSteps").innerHTML=`<span class="s done"><i></i>读图分析</span>`;
-  $("#anaBar").style.width="100%"; $("#anaPct").textContent="100%";
-  setTimeout(()=>$("#ana").classList.remove("on"),1200);
-  showRefWarn();
-  $("#pcardWrap").style.display="block";
-  $("#pthumb").src=state.purl;
-  $("#pname").textContent=a.name|| a.category_label;
-  if(!$("#fName").value) $("#fName").value = a.name || a.category_label;
-  $("#fTitle").value=""; $("#fSub").value=""; $("#fPromo").value="";
-
-  $("#pdesc").textContent=[a.category_label,a.material,a.mood_ai||a.mood].filter(Boolean).join(" · ");
-  $("#psw").innerHTML=(a.colors||[]).slice(0,4).map(c=>`<i style="background:${c.hex}" title="${c.name} ${c.hex}"></i>`).join("");
-  if(!a.category){
-    $("#stageSub").textContent="没能识别出品类，请手动选一个";
-    refreshGo(); return;
-  }
-  if(!state.manualCat){
-    document.querySelectorAll("[data-cat]").forEach(b=>b.classList.toggle("on",b.dataset.cat===a.category));
-    state.cat=a.category;
-  }
-  if(!state.manualStyle && a.styles && a.styles.length){
-    document.querySelectorAll("[data-style]").forEach(b=>b.classList.toggle("on", a.styles.includes(b.dataset.style)));
-    state.styles = new Set(a.styles.slice(0,3));
-  }
-  const labels=[...state.styles].map(id=>document.querySelector(`[data-style="${id}"]`)?.textContent||id).join(" / ");
-  $("#stageSub").textContent=`已识别：${a.name||a.category_label} · ${a.category_label} · 建议 ${labels}`;
-  refreshGo();
-}
-function sceneProviderReady(){
-  return $("#sceneImageProvider").value==="runninghub" ? state.runningHubSceneReady : state.openaiSceneReady;
-}
-
-function refreshGo(){
-  const openai=state.workflow===OPENAI_SCENE;
-  const layered=state.workflow==="layered";
-  const materials=isMaterialMode(state.workflow);
-  const uploading=state.productUploading || (layered && state.backgroundUploading);
-  if(openai){
-    const count=state.productImages.length;
-    const ready=sceneProviderReady()===true;
-    const runningHub=$("#sceneImageProvider").value==="runninghub";
-    $("#openaiLayoutOptions").hidden=count>1;
-    $("#openaiSceneHint").textContent=state.openaiSceneReady===null ? "正在检查服务端配置…"
-      : !ready ? (runningHub ? "请在服务端配置 RH_API_KEY 和 DEEPSEEK_API_KEY。" : "请在服务端配置 OPENAI_API_KEY。")
-      : count>1 ? "每张图作为一种商品，自动设计同一展台上的组合陈列。" : "可上传 1–5 张商品图，每件商品一张。";
-    $("#go").disabled=uploading || state.generating || !ready || !state.pid || !count;
-    $("#goK").textContent=uploading ? "上传中…" : state.generating ? "生成中…" : !ready ? "等待服务端配置"
-      : count>1 ? "多商品 · 自由陈列" : count===1 ? "竖屏 · 3 张素材" : "请上传商品图";
-    return;
-  }
-  const ok=!!state.pid && (layered ? !!state.background : materials || !!state.cat);
-  const posterHint=$("#fExtraCopy").value.trim() ? "竖屏 · 含文案贴片" : "竖屏 · 3 张素材";
-  $("#go").disabled=uploading || state.generating || !ok;
-  $("#goK").textContent = uploading ? "上传中…" : state.generating ? "生成中…" : ok
-    ? (layered ? "背景 · 前景 · 横幅 · 整图" : materials ? posterHint : `${state.count} 张 · ${[...state.styles].length} 种氛围`)
-    : (state.pid ? layered ? "选择背景" : "选一个品类" : "先上传商品图");
-}
-$("#fExtraCopy").addEventListener("input", refreshGo);
-$("#sceneImageProvider").addEventListener("change", refreshGo);
-
-function showCancel(on){ const b=$("#cancelBtn"); if(b) b.style.display = on? "inline-block":"none"; }
-$("#cancelBtn").onclick=async()=>{
-  const b=$("#cancelBtn"); b.disabled=true; b.textContent="取消中…";
-  try{ if(state.job) await fetch("/api/cancel/"+state.job,{method:"POST"}); }catch(e){}
-  state.cancelled=true; state.awaitStick=false;
-  if(isMaterialMode(state.jobMode)){
-    b.textContent="正在停止…"; b.disabled=false;
-    return;
-  }
-  clearTimeout(state.timer);
-  state.generating=false;
-  setBusy(false); setStage("stick","done");
-  $("#stprog").style.display="none";
-  $("#stText").textContent="已取消";
-  $("#stBar").style.width="0%"; $("#stPct").textContent="0%";
-  toast("已取消本次生成");
-  showCancel(false); b.disabled=false; b.textContent="✕ 取消生成";
-  $("#go").disabled=false; refreshGo();
-};
-$("#homeBtn").onclick=()=>{
-  location.reload();
-};
-$("#go").onclick=async()=>{
-  const openai=state.workflow===OPENAI_SCENE;
-  const layered=state.workflow==="layered";
-  const poster=state.workflow==="poster";
-  const materials=isMaterialMode(state.workflow);
-  const resultMode=materials ? state.workflow : state.sceneMode;
-  if(openai && (!sceneProviderReady() || !state.pid || !state.productImages.length)) return;
-  if(layered && (!state.background || state.backgroundUploading)){ toast("请先上传或选择背景图"); return; }
-  if(!materials && state.sceneUploading){ toast("参考场景图正在上传"); return; }
-  const lang=$("#fLang").value;
-  const price=$("#fPriceMain").value.trim();
-  if((layered || poster) && price && !/^[0-9]+(?:[.,][0-9]+)?$/.test(price)){
-    toast("请输入有效的价格，例如 546 或 29.90");
-    $("#fPriceMain").focus();
-    return;
-  }
-  state.generating=true;
-  $("#go").disabled=true; $("#goK").textContent="提交中…";
-  $("#empty").style.display="none";
-  const styles=[...state.styles];
-  try{
-    const r=await fetch("/api/generate",{method:"POST",headers:{"Content-Type":"application/json"},
-       body:JSON.stringify(openai ? {id:state.pid,scene_mode:OPENAI_SCENE,
-         image_provider:$("#sceneImageProvider").value,
-         display_layout:state.productImages.length>1 ? "mixed" : $("#openaiDisplayLayout").value,
-         stick:$("#openaiSideStickers").checked}
-       : layered ? {id:state.pid,scene_mode:"layered",background_id:state.background.id,
-         lang,price,stick:$("#layeredStickers").checked}
-       : poster ? {id:state.pid,scene_mode:"poster",lang,price,extra_copy:$("#fExtraCopy").value} : {
-        id:state.pid,styles,host_side:state.host,count:state.count,aspect:state.aspect,framing:state.framing,scene_mode:state.sceneMode,fg:PV.fg,
-        stick:!!($("#fStick")&&$("#fStick").checked), lang, price, stick_n:3,
-        arrange:($("#fArrange")?$("#fArrange").value:"single"), scene_reference_id:state.sceneReference?.id})});
-    const d=await r.json();
-    if(!r.ok) throw new Error(d.error || "提交失败");
-    state.job=d.job_id;
-  }catch(e){ state.generating=false; toast(e.message); refreshGo(); return; }
-  showResultMode(resultMode);
-  if(materials){
-    setBusy(false);
-    $("#grid").classList.remove("wide");
-  }
-  state.cancelled=false; showCancel(true);
-  $("#cancelBtn").textContent="✕ 取消生成"; $("#cancelBtn").disabled=false;
-  state.pendingAssets = !materials && !!($("#fStick") && $("#fStick").checked);
-  state.assetStage=null;
-  const ab=$("#assets"); if(ab){ ab.style.display="none"; ab.innerHTML=""; }
-  renderSkeletons(materials ? 1 : state.count);
-  $("#status").style.display="flex";
+  $("#stTitle").textContent = "AI 自动布景";
+  $("#stageSub").textContent = "正在生成直播场景…";
+  $("#status").style.display = "flex";
+  $("#stText").textContent = "排队中…";
+  $("#stBar").style.width = "5%";
+  $("#stPct").textContent = "5%";
+  $("#cancelBtn").style.display = "inline-block";
+  $("#cancelBtn").disabled = false;
+  $("#cancelBtn").textContent = "✕ 取消生成";
+  setStage("bg", "act");
   poll();
 };
 
-function renderSkeletons(n){
-  const cls = !isMaterialMode(state.jobMode) && state.aspect==="landscape" ? "card loading land" : "card loading";
-  $("#grid").innerHTML=Array.from({length:n},(_,i)=>`<div class="${cls}" id="sk${i}"><span class="pct">排队中</span></div>`).join("");
-  $("#stageSub").textContent=isMaterialMode(state.jobMode) ? "正在生成直播素材…" : "布景中…";
-}
+$("#lbClose").onclick = () => $("#lb").classList.remove("on");
+$("#lb").onclick = e => { if (e.target.id === "lb") $("#lb").classList.remove("on"); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") $("#lb").classList.remove("on"); });
 
-async function poll(){
-  clearTimeout(state.timer);
-  const id=state.job;
-  let j;
-  try{
-    const r=await fetch("/api/job/"+id);
-    j=await r.json();
-    if(!r.ok) throw new Error(j.error || "无法读取任务状态");
-  }catch(e){
-    if(state.job!==id) return;
-    $("#stText").textContent="任务状态暂时不可用，正在重试…";
-    state.timer=setTimeout(poll,2500);
-    return;
-  }
-  if(state.job!==id) return;
-  const materials=isMaterialMode(j.scene_mode);
-  const openai=j.scene_mode===OPENAI_SCENE;
-  const pct=j.progress||0;
-  const running=j.status==="queued" || j.status==="running";
-  if(!running) showCancel(false);
-  $("#stBar").style.width=pct+"%"; $("#stPct").textContent=pct+"%";
-  if(materials && running){
-    setStage(j.stage_key || "bg","act");
-    $("#stText").textContent=state.cancelled
-      ? (openai ? "正在停止…" : "正在停止，已生成的素材会保留") : (j.stage || "排队中…");
-    if(j.scene_mode==="layered" && state.assetStage!==j.stage){
-      state.assetStage=j.stage;
-      loadAssets();
+(async function boot() {
+  try {
+    const m = await (await fetch("/api/meta")).json();
+    state.openaiSceneReady = m.openai_scene_ready === true;
+    state.runningHubSceneReady = m.runninghub_image_ready === true && m.deepseek_plan_ready === true;
+    if (state.runningHubSceneReady && !state.openaiSceneReady) {
+      $("#sceneImageProvider").value = "runninghub";
+    } else if (state.openaiSceneReady && !state.runningHubSceneReady) {
+      $("#sceneImageProvider").value = "openai";
     }
-    if(openai && j.stage_key==="stick" && state.assetStage!=="stick"){
-      state.assetStage="stick";
-      $("#stageSub").textContent="基础素材可下载，正在生成左右贴片";
-      loadAssets(j.scene_plan,j.sticker_plan);
-    }
-  }else if(!materials && j.status!=="done"){ setStage(pct<40?"bg":(pct<75?"fg":"comp"),"act");
-    if(j.scene_reference_status==="reading") setBusy(true,"正在读取参考场景","提取空间、材质和灯光");
-    else setBusy(true,"正在生成布景","背景与前景并行生成，约 2–4 分钟"); }
-  const outputCount = (j.results||[]).filter(res=>res.url).length;
-  const summary = j.status==="done" ? `完成 · 用时 ${j.seconds}s · 生成 ${outputCount} 张图` : `生成中 · 已生成 ${outputCount}/${j.count}`;
-  if(!materials) $("#stText").textContent = summary + (j.scene_reference_status==="fallback" ? " · 参考场景读取失败，已改用自动布景" : "");
-  (j.results||[]).forEach(res=>{
-    const el=$(`#sk${res.index}`); if(!el||el.dataset.done) return;
-    el.dataset.done="1";
-    if(res.error){ el.className="card fail"; el.textContent="这张失败了\n"+res.error; }
-    else{
-      const landscape=materials ? res.width>res.height : state.aspect==="landscape";
-      el.className="card"+(landscape?" land":""); el.onclick=()=>lightbox(res);
-      el.dataset.idx=res.index; el.dataset.orig=res.url;
-      el.innerHTML=`<img src="${res.url}"><div class="tag">${res.style_label}</div>
-        <div class="time">${res.seconds}s</div><button class="cdl" title="下载这张图">↓</button>`;
-    }
-  });
-  if(materials){
-    if(running){ state.timer=setTimeout(poll,2500); return; }
-    setBusy(false);
-    state.generating=false;
-    if(j.status==="done"){
-      setStage("comp","done");
-      $("#stText").textContent=`完成 · 用时 ${j.seconds}s${j.note ? " · "+j.note : ""}`;
-      $("#stageSub").textContent=openai ? "数字人图层放在背景和透明前景之间"
-        : j.title || "可在素材区下载已生成的图片";
-    }else{
-      $("#grid").innerHTML="";
-      $("#stText").textContent=j.status==="cancelled" ? "已取消" : (j.error || "生成失败");
-      $("#stageSub").textContent=openai && !outputCount ? "本次没有生成布景图" : "已生成的图片可在素材区下载";
-    }
-    $("#again").style.display="inline-block";
-    refreshGo();
-    if(!openai) loadPoints();
-    loadAssets(j.scene_plan,j.sticker_plan);
-    return;
+  } catch {
+    state.openaiSceneReady = false;
+    state.runningHubSceneReady = false;
   }
-  if(!running) state.generating=false;
-  if(j.status==="error"){
-    showCancel(false); setBusy(false);
-    $("#stageSub").textContent="本次没有生成布景图";
-    $("#stText").textContent="生成失败："+((j.error||"未知原因")+"");
-    $("#go").disabled=false; refreshGo();
-    toast("生成失败："+(j.error||""));
-    return;
-  }
-  if(j.status==="cancelled"){
-    showCancel(false); $("#stText").textContent="已取消";
-    $("#go").disabled=false; refreshGo(); return;
-  }
-  if(j.status==="done"){
-  showCancel(false);
-  $("#go").disabled=false;
-    setStage("comp","done");
-    loadAssets();                       // 先出图，贴片在后台继续
-    const wantStick = $("#fStick") && $("#fStick").checked;
-    if(wantStick){ setStage("stick","act"); setBusy(true,"正在生成贴片","3 套方案，约 2–3 分钟，完成后会自动套用"); }
-    else { setStage("stick","done"); setBusy(false); showCancel(false); }
-  if($("#btnStick")){ $("#btnStick").disabled=false; if(wantStick) $("#btnStick").click(); } refreshGo(); $("#again").style.display="inline-block";
-    $("#stageSub").textContent=`${outputCount} 张 · 上方可切换「主播预览」`;
-    loadPoints();
-    PV.pid = j.product || PV.pid;
-    Promise.all([renderPvBar()]).then(()=>{ renderFgBar(j.fg); $("#viewbar").classList.add("on");
-      window.__fgMeta = j.fg;
-      const dt=$("#dragTip"); if(dt) dt.style.display="block";
-      if(PV.host) applyPreview(); loadAssets(); });
-  } else state.timer=setTimeout(poll,2500);
-}
+  renderProductImages();
+  loadPoints();
+  refreshGo();
 
-(function(){
-  const el=$("#fPriceMain"); if(!el) return;
-  el.addEventListener("input", ()=>{
-    const v=el.value.replace(/[^0-9.,]/g,"");
-    if(v!==el.value) el.value=v;
-  });
+  // Auto-resume any running (or just-finished) AI scene job across page switches / reloads
+  let resumeId = getActiveJob();
+  if (!resumeId) {
+    try {
+      const active = await (await fetch("/api/active-scene-job", { cache: "no-store" })).json();
+      if (active?.id) resumeId = active.id;
+    } catch {}
+  }
+  if (resumeId) {
+    try {
+      const r = await fetch("/api/job/" + resumeId, { cache: "no-store" });
+      if (!r.ok) {
+        if (getActiveJob() === resumeId) saveActiveJob(null);
+      } else {
+        const j = await r.json();
+        if (j?.id && j.scene_mode === OPENAI_SCENE) {
+          if (j.status === "queued" || j.status === "running") {
+            state.job = j.id;
+            state.generating = true;
+            state.cancelled = false;
+            saveActiveJob(j.id);
+            await restoreInputs(j.id);
+            $("#empty").style.display = "none";
+            $("#stTitle").textContent = (j.product_name || "AI 自动布景") + " · 生成中";
+            $("#stageSub").textContent = "已恢复后台运行中的任务进度…";
+            $("#status").style.display = "flex";
+            $("#cancelBtn").style.display = "inline-block";
+            $("#cancelBtn").disabled = false;
+            $("#cancelBtn").textContent = "✕ 取消生成";
+            refreshGo();
+            poll();
+          } else {
+            if (getActiveJob() === resumeId) saveActiveJob(null);
+            await loadJob(j.id);
+          }
+        } else if (getActiveJob() === resumeId) {
+          saveActiveJob(null);
+        }
+      }
+    } catch {}
+  }
 })();
-$("#again").onclick=()=>{ if(!$("#go").disabled) $("#go").click(); };
-
-let HOSTS=[], curRes=null, curComp=null, hbTimer=null;
-
-function stickPayload(){
-  const t = ($("#fTitle").value || "").trim();
-  const pr = ($("#fPriceMain").value || "").trim();
-  if(!$("#fStick").checked || (!t && !pr)) return {on:false};
-  return {on:false,
-    lang: $("#fLang").value || "zh",
-    title: $("#fTitle").value || "",
-    subtitle: $("#fSub").value || ($("#fName").value ? "LIVE · " + $("#fName").value : ""),
-    price: $("#fPriceMain").value || "",
-    banner: state.stickBanner || "",
-    price_label: "到手价",
-    promo_title: $("#fPromo").value || "",
-    promo_sub: "品质保障 · 售后无忧"};
-}
-
-const PV = { host: "female_sit", comps: {}, userSet: false, fg: "both", fgMeta: null, pid: "" };
-
-function renderFgBar(fg){
-  const bar = $("#fgbar");
-  if(!fg || (!fg.base && !fg.goods)){ bar.classList.remove("on"); bar.innerHTML=""; return; }
-  PV.fgMeta = fg;
-  const modes = [["none","不要前景"],["base","台面"],["goods","商品"],["both","台面+商品"]];
-  const pid = fg.pid || PV.pid;
-  let html = `<span class="pv-label">前景</span>`
-    + modes.map(([v,l])=>`<button class="pv${PV.fg===v?" on":""}" data-fg="${v}">${l}</button>`).join("");
-  if(fg.base)  html += `<a class="pv dlfg" href="/api/fg/${pid}/base/download" download>↓ 台面 PNG</a>`;
-  if(fg.goods) html += `<a class="pv dlfg" href="/api/fg/${pid}/goods/download" download>↓ 商品 PNG</a>`;
-  bar.innerHTML = html;
-  bar.classList.add("on");
-  bar.querySelectorAll("[data-fg]").forEach(b=>b.onclick=()=>{
-    PV.fg = b.dataset.fg; PV.comps = {};
-    renderFgBar(PV.fgMeta); applyPreview();
-  });
-}
-
-async function renderPvBar(){
-  await loadHosts();
-  const bar = $("#pvbar");
-  if(!PV.userSet && !PV.host) PV.host = "female_sit";
-  bar.innerHTML = `<span class="pv-label">主播预览</span>`
-    + `<button class="pv${PV.host===""?" on":""}" data-h="">原图背景</button>`
-    + HOSTS.map(h=>`<button class="pv${h.id===PV.host?" on":""}" data-h="${h.id}"><img src="${h.url}">${h.label}</button>`).join("");
-  bar.classList.add("on");
-  bar.querySelectorAll("[data-h]").forEach(b=>b.onclick=()=>{
-    PV.host = b.dataset.h; PV.userSet = true;
-    bar.querySelectorAll("[data-h]").forEach(x=>x.classList.toggle("on", x===b));
-    applyPreview();
-  });
-}
-
-async function applyPreview(){
-  if(isMaterialMode(state.jobMode)) return;
-  const cards=[...document.querySelectorAll(".card")].filter(c=>c.dataset.idx!==undefined);
-  for (const el of cards){
-    const img = el.querySelector("img");
-    if(!img) continue;
-    if(state.view==="bg"){ img.src = el.dataset.orig; continue; }
-    if(state.view==="fg"){
-      img.style.opacity=.5;
-      const r=await fetch("/api/compose",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({job_id:state.job, idx:+el.dataset.idx, fgonly:true, fg:PV.fg||"both"})});
-      const d=await r.json(); if(d.url) img.src=d.url; img.style.opacity=1; continue;
-    }
-    if(!PV.host){ img.src = el.dataset.orig; continue; }
-    const offKey = JSON.stringify(DRAG.off);
-    const key = `${state.job}:${el.dataset.idx}:${PV.host}:${JSON.stringify(stickPayload())}:${offKey}:${PV.fg}`;
-    if(PV.comps[key]){ img.src = PV.comps[key]; buildOverlays(el, el._layout, window.__fgMeta); continue; }
-    img.style.opacity = .35;
-    try{
-      const body = {job_id:state.job, idx:+el.dataset.idx, host:PV.host, scale:1.0, guide:false,
-                    framing:state.framing, scene_mode:state.sceneMode, fg:PV.fg,
-                    goods:{dx:DRAG.off.goods.dx, dy:DRAG.off.goods.dy}};
-      const st=stickPayload(); if(st.on){ st.pos=DRAG.off.stick; body.stick=st; }
-      const r=await fetch("/api/compose",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
-      const d=await r.json();
-      if(d.url){ PV.comps[key]=d.url; img.src=d.url; el.dataset.comp=d.url; el._layout=d.layout||null; buildOverlays(el, d.layout, window.__fgMeta); }
-    }catch(e){}
-    img.style.opacity = 1;
-  }
-}
-
-async function loadHosts(){
-  if (HOSTS.length) return;
-  HOSTS = await (await fetch("/api/hosts")).json();
-  $("#hbList").innerHTML = HOSTS.map(h=>`<button class="hb" data-h="${h.id}"><img src="${h.url}"><span>${h.label}</span></button>`).join("");
-  document.querySelectorAll("[data-h]").forEach(b=>b.onclick=()=>pickHost(b.dataset.h));
-}
-
-async function pickHost(id){
-  if(!curRes) return;
-  document.querySelectorAll("[data-h]").forEach(x=>x.classList.toggle("on", x.dataset.h===id));
-  state.hostId=id;
-  await composePreview();
-}
-
-async function composePreview(){
-  if(!curRes || !state.hostId) return;
-  const scale = (+$("#hbScale").value)/100;
-  $("#lbImg").style.opacity=.45;
-  try{
-    const r=await fetch("/api/compose",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({job_id:state.job, idx:curRes.index, host:state.hostId, scale, guide:true, framing:state.framing, scene_mode:state.sceneMode, fg:PV.fg})});
-    const d=await r.json();
-    if(d.url){ curComp=d.url; $("#lbImg").src=d.url; $("#ovl").classList.remove("on"); }
-  }catch(e){ toast("合成失败"); }
-  $("#lbImg").style.opacity=1;
-}
-
-function lightbox(res){
-  curRes = res; curComp = null; state.hostId = state.hostId || null;
-  $("#hbList").querySelectorAll(".hb").forEach(x=>x.classList.remove("on"));
-  $("#lb").classList.add("on");
-  $("#lbImg").src=res.url;
-  $("#lbTitle").textContent=res.style_label;
-  $("#lbPromptBox").textContent=res.prompt||""; $("#lbPromptBox").style.display="none";
-  $("#ovl").classList.remove("on");
-  if(isMaterialMode(state.jobMode)){
-    $(".phone").classList.toggle("land", res.width>res.height);
-    $("#lbSub").textContent=res.width && res.height ? `${res.width}×${res.height}` : "完整整图";
-    $("#lbDl").textContent="下载整图 PNG";
-    $("#lbDl").onclick=()=>{
-      const link=document.createElement("a");
-      link.href=res.url; link.download="composite.png"; link.click();
-    };
-    return;
-  }
-  $("#lbDl").textContent="下载 1440×2560";
-  $(".phone").classList.toggle("land", state.aspect==="landscape");
-  $("#grid").classList.toggle("wide", state.aspect==="landscape");
-  $("#lbSub").textContent=`1440×2560 · ${res.seconds}s · ${res.style}`;
-  $("#lbDl").onclick=()=>{ const a=document.createElement("a"); a.href=curComp||res.url; a.download=(curComp?"live_":"bg_")+res.style+".jpg"; a.click(); };
-  const hb=$("#hostBox");
-  const maps = {
-    portrait:{center:["32%","28%","36%","48%"],left:["5%","28%","36%","48%"],right:["59%","28%","36%","48%"]},
-    landscape:{center:["38%","20%","24%","62%"],left:["4%","20%","26%","62%"],right:["70%","20%","26%","62%"]},
-    portrait_medium:{center:["26%","19.5%","48%","74%"],left:["4%","19.5%","48%","74%"],right:["48%","19.5%","48%","74%"]},
-    landscape_medium:{center:["26%","20%","48%","74%"],left:["2%","20%","48%","74%"],right:["50%","20%","48%","74%"]},
-    portrait_close:{center:["19%","13.5%","62%","86.5%"],left:["2%","13.5%","62%","86.5%"],right:["36%","13.5%","62%","86.5%"]},
-    landscape_close:{center:["22%","13%","56%","87%"],left:["2%","13%","56%","87%"],right:["42%","13%","56%","87%"]}
-  };
-  const key = state.aspect + (state.framing==="medium" ? "_medium" : state.framing==="close" ? "_close" : "");
-  const map = maps[key]||maps.portrait;
-  const [l,t,w,h]=map[state.host]||map.center;
-  hb.style.cssText+=`left:${l};top:${t};width:${w};height:${h}`;
-  $("#lbOvl").textContent="显示直播安全区 / 界面";
-}
-$("#lbOvl").onclick=()=>{ const o=$("#ovl"); o.classList.toggle("on"); $("#lbOvl").textContent = o.classList.contains("on")?"隐藏安全区 / 界面":"显示直播安全区 / 界面"; };
-$("#lbPrompt").onclick=()=>{ const b=$("#lbPromptBox"); b.style.display = b.style.display==="none"?"block":"none"; };
-$("#lbClose").onclick=()=>$("#lb").classList.remove("on");
-$("#lb").onclick=(e)=>{ if(e.target.id==="lb") $("#lb").classList.remove("on"); };
-document.addEventListener("keydown",e=>{ if(e.key==="Escape") $("#lb").classList.remove("on"); });
-
-document.querySelectorAll("#workflow button").forEach(button=>button.onclick=()=>{
-  state.workflowSelected=true;
-  selectWorkflow(button.dataset.mode);
-  if(state.workflow==="legacy" && state.pid && !state.cat && !state.aid) startAnalysis(state.pid);
-});
-loadBackgrounds();
-boot();
 </script>
 </body>
 </html>

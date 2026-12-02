@@ -551,6 +551,19 @@ async def get_points():
     return points()
 
 
+@app.get("/api/active-scene-job")
+async def active_scene_job():
+    with LOCK:
+        running = [
+            j for j in JOBS.values()
+            if j.get("scene_mode") == OPENAI_SCENE_MODE and j.get("status") in ("queued", "running")
+        ]
+    if not running:
+        return {"id": None}
+    running.sort(key=lambda j: j.get("created") or 0, reverse=True)
+    return {"id": running[0]["id"]}
+
+
 @app.get("/api/meta")
 async def meta():
     return {
