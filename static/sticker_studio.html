@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>直播间贴片素材</title>
+<title>直播素材生成</title>
 <style>
   :root {
     color-scheme: light;
@@ -22,13 +22,16 @@
   a { color: inherit; }
   [hidden] { display: none !important; }
   header, main { width: min(100% - 56px, 1420px); margin: auto; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 24px;
-    padding: 20px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+    padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
   header strong { font-weight: 650; }
-  .nav-tabs { display: flex; gap: 6px; padding: 3px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
-  .nav-tab { padding: 6px 13px; border-radius: 6px; font-size: 13px; color: var(--muted); text-decoration: none; white-space: nowrap; }
-  .nav-tab:hover { color: var(--ink); text-decoration: none; }
-  .nav-tab.active { background: var(--accent); color: #fff; font-weight: 600; }
+  .header-brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .header-sub { font-size: 12px; color: var(--muted); }
+  .head-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #3b9c64; }
+  .pill .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); font-weight: 600; }
   .toolbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 22px; margin: 29px 0 24px; }
   h1, h2, p { margin: 0; }
   h1 { font: 700 clamp(26px, 3vw, 39px)/1.18 "Noto Serif CJK SC", "Songti SC", serif; }
@@ -41,17 +44,44 @@
   button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 650; }
   .primary:not(:disabled):hover { background: #313a2e; }
-  .run-options { display: flex; gap: 8px; flex-wrap: wrap; }
-  #provider { padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); }
+  .run-options { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #provider, #kitCount { padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); }
   #run { white-space: nowrap; padding: 11px 21px; }
+  .product-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px 14px;
+    margin: -10px 0 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  .product-upload-area { display: flex; align-items: center; gap: 10px; flex: 1 1 360px; min-width: 0; flex-wrap: wrap; }
+  .product-drop { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px dashed #c8c3b8;
+    border-radius: 8px; background: var(--paper); color: var(--ink); font-size: 13px; cursor: pointer; }
+  .product-drop:hover:not(:disabled), .product-drop.drag { border-color: var(--accent); background: #f0f3ed; }
+  .product-drop small { color: var(--muted); font-size: 12px; }
+  .product-thumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .product-thumbs:empty { display: none; }
+  .product-thumbs img { width: 38px; height: 38px; object-fit: cover; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--paper); display: block; }
+  .product-status { font-size: 12px; color: var(--accent); font-weight: 500; }
+  .product-clear { padding: 5px 10px; font-size: 12px; color: var(--muted); border-radius: 6px; }
+  .product-clear:hover:not(:disabled) { border-color: #b93c28; color: #b93c28; background: #fdf2f0; }
+  .product-backdrop-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+    color: var(--ink); white-space: nowrap; cursor: pointer; user-select: none;
+    padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
+  .product-backdrop-chk input { accent-color: var(--accent); margin: 0; }
+  .layout-select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--paper); color: var(--ink); font-size: 12px; }
+  .style-note-wrap { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; min-width: 210px; }
+  .style-note-wrap label { font-size: 12px; color: var(--muted); white-space: nowrap; font-weight: 600; }
+  .style-note-wrap input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--paper); color: var(--ink); font-size: 13px; }
   .layout { display: grid; grid-template-columns: minmax(220px, 264px) minmax(300px, 1fr) minmax(248px, 314px);
     border: 1px solid var(--line); border-radius: 15px; background: var(--surface); overflow: hidden; margin-bottom: 30px; }
   .shelf, .editor { padding: 19px; }
   .shelf { border-right: 1px solid var(--line); }
   .editor { border-left: 1px solid var(--line); }
-  .library-tabs { display: flex; gap: 5px; margin-top: 12px; }
-  .library-tabs button { flex: 1; padding: 7px 4px; white-space: nowrap; font-size: 12px; }
-  .library-tabs button[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; }
+  .library-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin-top: 12px; }
+  .library-tabs button { padding: 7px 4px; white-space: nowrap; font-size: 12px; }
+  .library-tabs button[aria-pressed="true"] { border-color: var(--accent); background: #f0f3ed; font-weight: 600; }
+  .kit-product-row { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; }
+  .kit-product-row img { width: 18px; height: 18px; object-fit: cover; border-radius: 3px;
+    border: 1px solid var(--line); flex-shrink: 0; }
   #libraryKits { display: grid; gap: 10px; margin-top: 12px; max-height: 480px; overflow-y: auto;
     padding: 3px; margin-inline: -3px; }
   .kit { border: 1px solid var(--line); border-radius: 9px; background: var(--paper); overflow: hidden;
@@ -147,16 +177,19 @@
 </head>
 <body>
 <header>
-  <strong>直播素材生成</strong>
-  <nav class="nav-tabs" aria-label="功能切换">
-    <a class="nav-tab" href="/">AI 自动布景</a>
-    <a class="nav-tab active" href="/sticker-studio" aria-current="page">直播间贴片素材</a>
-  </nav>
+  <div class="header-brand">
+    <strong>直播素材生成</strong>
+    <span class="header-sub">商品定制布景 · 透明商品展台 · 多语言贴片 · 自由混搭</span>
+  </div>
+  <div class="head-right" id="rhStatus" hidden>
+    <span class="pill"><span class="dot"></span>RunningHub 就绪</span>
+    <span class="pill">余额 <span class="mono" id="pts">—</span></span>
+  </div>
 </header>
 <main>
   <div class="toolbar">
     <div>
-      <h1>直播间贴片素材</h1>
+      <h1>直播素材生成</h1>
       <p class="hint" id="source" role="status">正在读取生成设置…</p>
     </div>
     <div class="run-options">
@@ -165,15 +198,50 @@
         <option value="openai">OpenAI</option>
         <option value="runninghub">RunningHub + DeepSeek</option>
       </select>
+      <select id="kitCount" aria-label="单次生成数量" disabled>
+        <option value="3" selected>生成 3 套</option>
+        <option value="1">生成 1 套</option>
+      </select>
       <button id="run" type="button" class="primary" disabled>运行生成</button>
     </div>
   </div>
+  <section class="product-bar" id="productBar" aria-label="按商品图定制风格">
+    <div class="product-upload-area">
+      <button id="productDrop" type="button" class="product-drop" disabled>
+        <span id="productDropLabel">上传商品图定制布景与贴片</span>
+        <small>可选，最多 5 张 · 留空则随机风格</small>
+      </button>
+      <input id="productInput" type="file" accept="image/*" multiple hidden>
+      <div id="productThumbs" class="product-thumbs" aria-label="已上传的商品参考图"></div>
+      <span id="productStatus" class="product-status" hidden></span>
+      <label id="includeBackdropWrap" class="product-backdrop-chk" hidden
+        title="为每套商品定制贴片额外生成一张无字 3D 海报场景底板（同时保留渐变色底板）">
+        <input id="includeBackdrop" type="checkbox" checked>
+        <span>同时生成 AI 场景底板</span>
+      </label>
+      <label id="includeForegroundWrap" class="product-backdrop-chk" hidden
+        title="为每套商品定制素材额外生成底部透明 3D 商品展台前景，与底栏自动错开不遮挡">
+        <input id="includeForeground" type="checkbox" checked>
+        <span>同时生成商品展台前景</span>
+      </label>
+      <select id="displayLayout" class="layout-select" aria-label="商品展台陈列方式" hidden>
+        <option value="tiered" selected>陈列：阶梯错层</option>
+        <option value="fan">陈列：扇形陈列</option>
+      </select>
+      <button id="clearProduct" type="button" class="product-clear" hidden>清空商品图</button>
+    </div>
+    <div class="style-note-wrap">
+      <label for="styleNote">风格偏好</label>
+      <input id="styleNote" type="text" maxlength="120" autocomplete="off"
+        placeholder="可选，如：高端轻奢、东南亚大促、清新治愈…" disabled>
+    </div>
+  </section>
   <div class="layout">
     <section class="shelf" aria-labelledby="kitsTitle">
       <h2 id="kitsTitle">素材库</h2>
       <div class="library-tabs" role="group" aria-label="素材库分类">
-        <button type="button" data-library="generated" aria-pressed="true">生成素材</button>
-        <button type="button" data-library="scene" aria-pressed="false">AI自动布景</button>
+        <button type="button" data-library="product" aria-pressed="true">商品定制</button>
+        <button type="button" data-library="generated" aria-pressed="false">随机素材</button>
         <button type="button" data-library="example" aria-pressed="false">内置示例</button>
       </div>
       <div id="libraryKits"></div>
@@ -230,9 +298,10 @@
   const $ = id => document.getElementById(id);
   const path = "/api/sticker-studio";
   const controls = ["downloadZip", "downloadGradient", "downloadOverlay"].map($);
-  const state = { job: null, selected: null, drafts: new Map(), library: [], scenes: [], filter: "generated",
+  const state = { job: null, selected: null, drafts: new Map(), library: [], scenes: [], filter: "product",
     libraryStatus: "loading", libraryRequest: null, followBatch: false, renderRequest: null, renderTimer: null,
-    previewUrl: null, config: null, busy: false, downloading: false };
+    previewUrl: null, config: null, busy: false, downloading: false,
+    productUpload: null, uploadingProduct: false };
   const params = new URLSearchParams(location.search);
   const resume = params.get("batch");
   const selectedKitKey = "sticker-studio-selected";
@@ -404,12 +473,93 @@
     message("notice", `已删除「${kit.name}」`, true);
   }
 
+  async function loadPoints() {
+    const show = $("provider").value === "runninghub" && state.config?.providers?.runninghub;
+    $("rhStatus").hidden = !show;
+    if (!show) return;
+    try {
+      const response = await fetch("/api/points", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      const parts = [];
+      const money = Number(data.remainMoney);
+      const pts = Number(data.remainPoint);
+      if (Number.isFinite(money) && money > 0) parts.push("¥" + money.toFixed(2));
+      if (Number.isFinite(pts) && pts > 0) parts.push(Math.round(pts).toLocaleString("zh-CN") + " 点");
+      $("pts").textContent = parts.length ? parts.join(" · ") : "0";
+    } catch {}
+  }
+
+  function renderProductUpload() {
+    const thumbs = $("productThumbs");
+    thumbs.replaceChildren();
+    const images = state.productUpload?.images || [];
+    for (const item of images) {
+      const img = document.createElement("img");
+      img.src = item.url;
+      img.alt = item.name || "商品参考图";
+      img.title = item.name || "";
+      thumbs.append(img);
+    }
+    const hasImages = images.length > 0;
+    const isMulti = images.length > 1;
+    $("productDropLabel").textContent = state.uploadingProduct ? "正在上传商品图…"
+      : hasImages ? "重新选择商品图" : "上传商品图定制布景与贴片";
+    $("productStatus").textContent = hasImages
+      ? (isMulti ? `已上传 ${images.length} 张 · 多商品自由陈列` : "已上传 1 张 · 将按商品定制")
+      : "";
+    $("productStatus").hidden = !hasImages;
+    $("includeBackdropWrap").hidden = !hasImages;
+    $("includeForegroundWrap").hidden = !hasImages;
+    $("displayLayout").hidden = !hasImages || isMulti || !$("includeForeground").checked;
+    $("clearProduct").hidden = !hasImages;
+  }
+
+  async function uploadProductFiles(fileList) {
+    const maxCount = state.config?.max_product_images || 5;
+    const files = Array.from(fileList || []).filter(file => file.type.startsWith("image/") || /\.(png|jpe?g|webp|bmp|gif)$/i.test(file.name));
+    if (!files.length) return;
+    if (files.length > maxCount) {
+      message("notice", `最多支持上传 ${maxCount} 张商品图，已自动取前 ${maxCount} 张。`);
+    }
+    const selectedFiles = files.slice(0, maxCount);
+    state.uploadingProduct = true;
+    renderProductUpload();
+    updateControls();
+    try {
+      const form = new FormData();
+      for (const file of selectedFiles) form.append("files", file);
+      const response = await request("/product-images", { method: "POST", body: form });
+      state.productUpload = await response.json();
+      message("notice", `已上传 ${state.productUpload.images.length} 张商品图，点击按钮即可按商品风格生成贴片。`, true);
+    } catch (error) {
+      message("notice", error.message);
+    } finally {
+      state.uploadingProduct = false;
+      $("productInput").value = "";
+      renderProductUpload();
+      showProvider();
+    }
+  }
+
   function updateControls() {
     const provider = $("provider").value;
-    const ready = provider === "example" || state.config?.providers?.[provider];
-    $("provider").disabled = !state.config || state.busy;
-    $("run").disabled = !state.config || state.busy || !ready;
-    $("run").textContent = state.busy ? "正在运行…" : provider === "example" ? "使用内置示例"
+    const isExample = provider === "example";
+    const ready = isExample || state.config?.providers?.[provider];
+    const hasProduct = Boolean(state.productUpload?.upload_id);
+    const locked = !state.config || state.busy || state.uploadingProduct;
+    $("provider").disabled = locked;
+    $("kitCount").disabled = locked || isExample;
+    $("productDrop").disabled = locked || isExample;
+    $("includeBackdrop").disabled = locked || isExample;
+    $("includeForeground").disabled = locked || isExample;
+    $("displayLayout").disabled = locked || isExample || !$("includeForeground").checked;
+    $("clearProduct").disabled = locked;
+    $("styleNote").disabled = locked || isExample;
+    $("run").disabled = locked || !ready;
+    $("run").textContent = state.busy ? "正在运行…"
+      : isExample ? "使用内置示例"
+      : hasProduct ? "按商品定制生成"
       : state.job?.source === provider ? "重新运行" : "运行生成";
     $("fields").disabled = !state.selected;
     $("componentFields").disabled = !state.selected;
@@ -425,15 +575,26 @@
 
   function showProvider() {
     const provider = $("provider").value;
+    const count = $("kitCount").value === "1" ? "一套" : "三套";
+    const hasProduct = Boolean(state.productUpload?.upload_id);
+    const withAiBg = hasProduct && $("includeBackdrop").checked;
+    const withFg = hasProduct && $("includeForeground").checked;
+    const extras = [withAiBg ? "AI 场景底板 + 渐变色双底板" : "渐变色底板", withFg ? "透明商品展台" : ""].filter(Boolean);
+    const bgTip = `（每套含${extras.join("、")}）`;
     const messages = {
       example: "内置示例可从素材库直接选用。",
-      openai: state.config.providers?.openai ? "GPT 每次重新设计三套风格，由 OpenAI 生成空白组件。"
+      openai: state.config.providers?.openai
+        ? (hasProduct ? `GPT 将分析已上传的商品图并设计${count}匹配风格，由 OpenAI 生成贴片组件${bgTip}。`
+          : `GPT 每次重新设计${count}随机风格，由 OpenAI 生成空白贴片（上传商品图可按商品定制整套布景）。`)
         : "请在服务端配置 OPENAI_API_KEY。",
-      runninghub: state.config.providers?.runninghub ? "DeepSeek 每次重新设计三套风格，由 RunningHub 生成空白组件。"
+      runninghub: state.config.providers?.runninghub
+        ? (hasProduct ? `DeepSeek 将分析已上传的商品图并设计${count}匹配风格，由 RunningHub 生成贴片组件${bgTip}。`
+          : `DeepSeek 每次重新设计${count}随机风格，由 RunningHub 生成空白贴片（上传商品图可按商品定制整套布景）。`)
         : "请在服务端配置 RH_API_KEY 和 DEEPSEEK_API_KEY。",
     };
     $("source").textContent = messages[provider];
     updateControls();
+    loadPoints();
   }
 
   function batchDrafts(batch) {
@@ -488,7 +649,9 @@
       if (["headline", "subhead", "coupon", "cards"].includes(slot) && kit.available_slots?.includes(slot)) return kit;
       return null;
     }
-    return (slot === "scene_bg" || slot === "scene_fg") ? null : kit;
+    if (slot === "scene_bg") return kit.background_url ? kit : null;
+    if (slot === "scene_fg") return kit.has_foreground ? kit : null;
+    return kit;
   }
 
   function updateCopyFieldStates() {
@@ -602,7 +765,8 @@
     params.set("kit", key);
     writeUrl();
     try { localStorage.setItem(selectedKitKey, key); } catch {}
-    const filter = kit.source === "example" ? "example" : isSceneKit(kit) ? "scene" : "generated";
+    const filter = kit.source === "example" ? "example"
+      : (isSceneKit(kit) || kit.mode === "product") ? "product" : "generated";
     updateStageBackdrop();
     setPreview(kit.preview);
     message("editNotice", "");
@@ -697,7 +861,7 @@
     if (isSceneKit(kit)) {
       const provider = kit.provider === "runninghub" ? "RunningHub" : "OpenAI";
       const time = kit.created ? dates.format(new Date(kit.created * 1000)) : "";
-      return [kit.style_label || provider, time].filter(Boolean).join(" · ");
+      return ["AI布景", kit.style_label || provider, time].filter(Boolean).join(" · ");
     }
     const provider = kit.source === "runninghub" ? "RunningHub" : "OpenAI";
     return kit.created ? provider + " · " + dates.format(new Date(kit.created * 1000)) : provider;
@@ -729,13 +893,26 @@
       const children = [];
       const baseHasSlot = baseIsScene
         ? Boolean(state.selected.available_slots?.includes(slot))
-        : (slot !== "scene_bg" && slot !== "scene_fg");
+        : slot === "scene_bg" ? Boolean(state.selected.background_url)
+        : slot === "scene_fg" ? Boolean(state.selected.has_foreground)
+        : true;
       if (slot === "scene_bg") {
-        children.push(new Option(baseHasSlot ? (state.selected.has_clean_bg ? "本套无字背景底图" : "本套背景") : "跟随预览渐变", ""));
-        if (baseHasSlot) children.push(new Option("改用配套渐变（隐藏原背景）", "none/none"));
+        const defaultBgLabel = baseIsScene
+          ? (state.selected.has_clean_bg ? "本套无字背景底图" : "本套背景")
+          : baseHasSlot ? "本套 AI 场景底板" : "本套渐变色底板";
+        children.push(new Option(defaultBgLabel, ""));
+        if (baseHasSlot) {
+          children.push(new Option(baseIsScene ? "改用配套渐变（隐藏原背景）" : "本套渐变色底板", "none/none"));
+        }
+        const productBackdropSources = stickerSources.filter(kit => Boolean(kit.background_url));
+        const productBgGroup = buildOptionGroup("商品定制（AI 场景底板）", productBackdropSources);
+        if (productBgGroup) children.push(productBgGroup);
       } else if (slot === "scene_fg") {
-        children.push(new Option(baseHasSlot ? "本套展台" : "不显示", ""));
+        children.push(new Option(baseHasSlot ? "本套商品展台" : "不显示", ""));
         if (baseHasSlot) children.push(new Option("不显示", "none/none"));
+        const productFgSources = stickerSources.filter(kit => Boolean(kit.has_foreground));
+        const productFgGroup = buildOptionGroup("商品定制（商品展台）", productFgSources);
+        if (productFgGroup) children.push(productFgGroup);
       } else {
         const sceneBaseLabel = slot === "headline" ? "本套立体主标题"
           : slot === "subhead" ? "本套副标题" : "本套竖牌";
@@ -744,7 +921,11 @@
       }
 
       if (slot !== "scene_bg" && slot !== "scene_fg") {
-        const stickerGroup = buildOptionGroup("贴片素材", stickerSources);
+        const productStickers = stickerSources.filter(kit => kit.mode === "product");
+        const randomStickers = stickerSources.filter(kit => kit.mode !== "product");
+        const productGroup = buildOptionGroup("商品定制贴片", productStickers);
+        if (productGroup) children.push(productGroup);
+        const stickerGroup = buildOptionGroup("贴片素材", randomStickers);
         if (stickerGroup) children.push(stickerGroup);
       }
       if (["scene_bg", "headline", "subhead", "scene_fg", "coupon", "cards"].includes(slot)) {
@@ -774,8 +955,14 @@
   }
 
   function filteredLibrary() {
-    if (state.filter === "scene") return state.scenes;
-    return state.library.filter(kit => (kit.source === "example" ? "example" : "generated") === state.filter);
+    if (state.filter === "product") {
+      const customKits = state.library.filter(kit => kit.source !== "example" && kit.mode === "product");
+      return [...customKits, ...state.scenes].sort((a, b) => (b.created || 0) - (a.created || 0));
+    }
+    if (state.filter === "generated") {
+      return state.library.filter(kit => kit.source !== "example" && kit.mode !== "product");
+    }
+    return state.library.filter(kit => kit.source === "example");
   }
 
   function markLibrarySelection() {
@@ -813,7 +1000,11 @@
 
       thumb.className = "thumb";
       thumb.style.setProperty("--swatch", kit.swatch);
-      applyGradient(thumb, kit);
+      if (!isSceneKit(kit) && kit.background_url) {
+        thumb.style.setProperty("--kit-background", `url("${kit.background_url}") center / cover no-repeat`);
+      } else {
+        applyGradient(thumb, kit);
+      }
       image.src = kit.preview;
       image.alt = "";
       image.loading = "lazy";
@@ -826,9 +1017,23 @@
       title.append(badge);
       details.append(title);
       if (kit.source !== "example") {
-        const label = document.createElement("small");
-        label.textContent = kitSourceLabel(kit);
-        details.append(label);
+        if (kit.mode === "product" && kit.product_thumb) {
+          const prodRow = document.createElement("span");
+          const prodImg = document.createElement("img");
+          const label = document.createElement("small");
+          prodRow.className = "kit-product-row";
+          prodImg.src = kit.product_thumb;
+          prodImg.alt = "";
+          prodImg.loading = "lazy";
+          label.textContent = kitSourceLabel(kit);
+          label.style.marginTop = "0";
+          prodRow.append(prodImg, label);
+          details.append(prodRow);
+        } else {
+          const label = document.createElement("small");
+          label.textContent = kitSourceLabel(kit);
+          details.append(label);
+        }
       }
       mainBtn.append(thumb, details);
 
@@ -870,8 +1075,8 @@
     message("libraryNotice", state.libraryStatus === "error" ? "素材库暂时无法读取，刷新页面可重试。"
       : state.libraryStatus === "loading" ? "正在读取素材库…"
       : visible.length ? ""
-      : state.filter === "scene" ? "在「AI 自动布景」生成成功的商品布景会自动收录到这里，可单独使用或跨套搭配。"
-      : state.filter === "generated" ? "生成成功的套装会自动加入这里。" : "暂无内置示例。");
+      : state.filter === "product" ? "在顶部上传商品图后点击「按商品定制生成」，定制布景与贴片会自动收录到这里。"
+      : state.filter === "generated" ? "不上传商品图直接生成的随机风格套装会自动加入这里。" : "暂无内置示例。");
   }
 
   async function loadLibrary() {
@@ -915,7 +1120,12 @@
       if (state.busy) saveActiveBatch(job.id);
       else if (getActiveBatch() === job.id) saveActiveBatch(null);
     }
-    const kits = job.kits.map(kit => ({ ...kit, batch_id: job.id, source: job.source }));
+    const kits = job.kits.map(kit => ({
+      ...kit, batch_id: job.id, source: job.source,
+      mode: job.mode || "random", product_name: job.product_name || "",
+      background_url: kit.background_url || "", has_ai_backdrop: Boolean(kit.has_ai_backdrop),
+      foreground_url: kit.foreground_url || "", has_foreground: Boolean(kit.has_foreground),
+    }));
     const ready = kits.filter(kit => kit.status === "done");
     $("batchStatus").hidden = job.source === "example";
     if (before?.status !== job.status || JSON.stringify(before?.kits) !== JSON.stringify(job.kits)) {
@@ -948,10 +1158,13 @@
       selectKit(ready.find(kit => kitKey(kit) === preferred) || ready[0]);
     }
     $("progress").textContent = state.busy && job.phase === "planning"
-      ? (job.source === "runninghub" ? "DeepSeek 正在设计本批风格…" : "GPT 正在设计本批风格…")
+      ? (job.mode === "product"
+        ? (job.source === "runninghub" ? "DeepSeek 正在分析商品图并设计贴片风格…" : "GPT 正在分析商品图并设计贴片风格…")
+        : (job.source === "runninghub" ? "DeepSeek 正在设计本批风格…" : "GPT 正在设计本批风格…"))
       : "已就绪 " + ready.length + " / " + job.kits.length + " 套";
     message("notice", job.status === "interrupted" ? "本批生成已中断。可以编辑已就绪的素材，或重新运行。" :
       job.status === "error" ? "本批生成失败，请查看每套素材的错误信息。" : "");
+    if (before?.status === "running" && job.status !== "running") loadPoints();
     updateControls();
   }
 
@@ -993,11 +1206,24 @@
     updateControls();
     message("notice", "");
     try {
-      const query = new URLSearchParams({ provider: $("provider").value });
-      const selectedBatch = state.selected && /^[0-9a-f]{32}$/.test(state.selected.batch_id)
-        ? state.selected.batch_id : null;
-      const previous = state.job?.id || selectedBatch;
-      if (previous) query.set("previous_id", previous);
+      const query = new URLSearchParams({
+        provider: $("provider").value,
+        count: $("kitCount").value,
+      });
+      if (state.productUpload?.upload_id) {
+        query.set("product_upload_id", state.productUpload.upload_id);
+        query.set("include_backdrop", $("includeBackdrop").checked ? "true" : "false");
+        query.set("include_foreground", $("includeForeground").checked ? "true" : "false");
+        const imgCount = state.productUpload.images?.length || 1;
+        query.set("display_layout", imgCount > 1 ? "mixed" : $("displayLayout").value);
+      } else {
+        const selectedBatch = state.selected && /^[0-9a-f]{32}$/.test(state.selected.batch_id)
+          ? state.selected.batch_id : null;
+        const previous = state.job?.id || selectedBatch;
+        if (previous) query.set("previous_id", previous);
+      }
+      const note = $("styleNote").value.trim();
+      if (note) query.set("style_note", note);
       const response = await request("/jobs?" + query, { method: "POST" });
       const { id } = await response.json();
       saveActiveBatch(id);
@@ -1048,6 +1274,30 @@
   $("downloadOverlay").onclick = () => download("overlay");
   $("resetSelected").onclick = () => resetKitToDefault(state.selected);
   $("provider").onchange = showProvider;
+  $("kitCount").onchange = showProvider;
+  $("includeBackdrop").onchange = showProvider;
+  $("includeForeground").onchange = () => {
+    renderProductUpload();
+    showProvider();
+  };
+  $("productDrop").onclick = () => $("productInput").click();
+  $("productInput").onchange = event => uploadProductFiles(event.target.files);
+  $("productDrop").ondragover = event => {
+    event.preventDefault();
+    if (!$("productDrop").disabled) $("productDrop").classList.add("drag");
+  };
+  $("productDrop").ondragleave = () => $("productDrop").classList.remove("drag");
+  $("productDrop").ondrop = event => {
+    event.preventDefault();
+    $("productDrop").classList.remove("drag");
+    if (!$("productDrop").disabled) uploadProductFiles(event.dataTransfer?.files);
+  };
+  $("clearProduct").onclick = () => {
+    state.productUpload = null;
+    renderProductUpload();
+    message("notice", "已清空商品图，切换回随机风格模式。", true);
+    showProvider();
+  };
   $("typography").onchange = () => {
     try { localStorage.setItem(typographyKey, $("typography").value); } catch {}
     clearTimeout(state.renderTimer);

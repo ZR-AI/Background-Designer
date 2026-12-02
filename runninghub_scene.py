@@ -179,6 +179,19 @@ def _chroma_masks(hsv, color):
     return core, fringe, shadow
 
 
+def _screen_score(hsv, color):
+    overlap = int(np.count_nonzero(_chroma_masks(hsv, color)[1]))
+    target = np.array([[ImageColor.getrgb(color)]], dtype=np.uint8)
+    hue = int(cv2.cvtColor(target, cv2.COLOR_RGB2HSV)[0, 0, 0])
+    tinted = hsv[..., 1] >= 12
+    if not np.any(tinted):
+        return (overlap, 0)
+    hues = hsv[..., 0][tinted].astype(np.int16)
+    dist = np.abs(hues - hue)
+    dist = np.minimum(dist, 180 - dist)
+    return (overlap, -int(np.mean(dist)))
+
+
 def _studio_screen(guide, palette):
     preview = guide.copy()
     preview.thumbnail((96, 96), Image.Resampling.LANCZOS)
@@ -188,7 +201,7 @@ def _studio_screen(guide, palette):
     if not len(rgb):
         return _SCREENS[0]
     hsv = cv2.cvtColor(rgb.reshape(1, -1, 3), cv2.COLOR_RGB2HSV)
-    return min(_SCREENS, key=lambda color: np.count_nonzero(_chroma_masks(hsv, color)[1]))
+    return min(_SCREENS, key=lambda color: _screen_score(hsv, color))
 
 
 def _clean_chroma(image, color):

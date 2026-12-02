@@ -2112,7 +2112,7 @@ app.mount("/out", StaticFiles(directory=os.path.join(ROOT, "out")), name="out")
 
 @app.get("/")
 async def index():
-    html = open(os.path.join(ROOT, "static", "index.html"), encoding="utf-8").read()
+    html = open(os.path.join(ROOT, "static", "sticker_studio.html"), encoding="utf-8").read()
     return HTMLResponse(html, headers={"Cache-Control": "no-store, max-age=0"})
 
 

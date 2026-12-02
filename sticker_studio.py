@@ -15,7 +15,7 @@ import uuid
 from zipfile import ZipFile
 
 import cv2
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
@@ -29,10 +29,13 @@ from layered_materials import _banner_font
 
 ROOT = Path(__file__).resolve().parent
 OUTPUT = ROOT / "out" / "sticker-studio"
+PRODUCT_UPLOADS = OUTPUT / "_uploads"
 SCENE_JOBS = ROOT / "out" / "jobs"
 EXAMPLES = ROOT / "static" / "sticker-presets"
 BRUSH_FONT = ROOT / "static" / "sticker-fonts" / "MaShanZheng-Regular.ttf"
 SIZE = (1440, 2560)
+MAX_PRODUCT_IMAGES = 5
+MAX_STYLE_NOTE = 120
 BUILTIN_BATCH = "builtin"
 SCENE_BATCH = "scene"
 NONE_BATCH = "none"
@@ -67,6 +70,10 @@ _INSPIRATIONS = (
     "手作织物", "复古银饰与缎带", "糖果珐琅", "纸艺叠层", "透明玻璃雕边", "陶瓷釉彩",
     "东方窗格与宣纸", "海滨水彩", "运动撞色", "几何灯箱", "珍珠贝母", "植物剪纸",
 )
+_PRODUCT_DIRECTIONS = {
+    1: ("商品本色主打质感",),
+    3: ("本色高契合质感", "轻盈通透氛围", "醒目直播促销活力"),
+}
 _TYPE_TREATMENTS = {
     "pearl": ("珍珠", "贝母", "缎带", "银饰", "珠光"),
     "watercolor": ("水彩", "海滨", "晕染", "水痕"),
@@ -147,6 +154,16 @@ _REFERENCE_SHEET_PROMPT = """参考图是一张竖版 9:16 直播素材排版稿
 在组件边缘表现材质层次和细节，中央牌面用浅色留白供后期排版，不写任何文字或数字。
 所有物件正面平视，背景没有任何投影、图案、水印或景物，装饰和阴影只出现在组件的实体轮廓内。"""
 
+_PRODUCT_BACKDROP_RULES = (
+    "生成铺满画幅的 9:16 竖版原创电商直播海报背景。用精致的 3D 卡通渲染搭配平面图形设计，"
+    "高亮渐变、圆润亮面、彩色描边和轻盈高光塑造抽象舞台。不要画真实室内、墙窗、厨房柜体或摄影视角。"
+    "顶部约 y=0%–28% 保持干净柔和的亮色渐变净空，留给独立贴片主副标题使用，不要画标题、文字、横幅或牌匾。"
+    "中央约 x=24%–78%、y=30%–71% 保持连续明亮的渐变净空，供数字人头部和上半身使用。"
+    "圆角图形、光带、泡泡、星芒或与商品品类呼应的轻盈立体装饰贴左右边缘，不穿过中央。"
+    "底部用抽象舞台地面渐变与柔和光晕衔接前景。"
+    "背景中严格无任何文字、字母、数字、近景实体展台、商品主陈列、人物或水印。"
+)
+
 
 def _tint(color, white):
     channels = ImageColor.getrgb(color)
@@ -194,14 +211,24 @@ def _normalize_style(raw):
     except ValueError:
         raise ValueError("贴片颜色无法识别。") from None
     style["name"] = style["name"][:24]
+    bg_prompt = raw.get("background_prompt")
+    if isinstance(bg_prompt, str) and bg_prompt.strip():
+        style["background_prompt"] = bg_prompt.strip()[:420]
+    fg_prompt = raw.get("foreground_prompt")
+    if isinstance(fg_prompt, str) and fg_prompt.strip():
+        style["foreground_prompt"] = fg_prompt.strip()[:420]
     style.update(title=style["ink"], outline=_tint(style["swatch"], .86))
     return style
 
 
-def _plan_styles(directions, provider):
-    prompt = "按顺序为以下三个方向设计套装：" + "、".join(directions)
+def _plan_styles(directions, provider, *, style_note=""):
+    count = len(directions)
+    count_label = "一套" if count == 1 else f"{count}套"
+    prompt = f"按顺序为以下 {count} 个方向设计套装：" + "、".join(directions)
+    if style_note:
+        prompt += f"\n用户补充风格偏好：{style_note}（请在上述方向基础上贴合该气质与配色）。"
     instructions = (
-        "你为电商直播设计三套可复用的无字贴片底板。每个方向设计一套，"
+        f"你为电商直播设计{count_label}可复用的无字贴片底板。每个方向设计一套，"
         "明确主副色、轮廓、材质、少量边角装饰和光感，气质与配色之间要有明显区别。"
         "为每套提出一个能辨识主题的装饰母题，主标题用精致的多层边框，"
         "副标题和小卡沿用同一材质并简化装饰。避免五个外观相同的通用矩形边框。"
@@ -217,7 +244,7 @@ def _plan_styles(directions, provider):
     }}}
     if provider == "runninghub":
         example = (
-            '\n只返回 JSON。styles 里填三套实际设计，字段值必须是字符串。以下只演示一套的数据格式，'
+            f'\n只返回 JSON。styles 数组必须严格包含 {count} 套实际设计，字段值必须是字符串。以下只演示一套的数据格式，'
             '请根据本批方向另行设计：{"styles":[{"name":"柔光缎面","prompt":"浅色缎面配细金边",'
             '"font":"Serif","swatch":"#E6AED1","accent":"#B8B6DE","ink":"#542446"}]}'
         )
@@ -228,20 +255,139 @@ def _plan_styles(directions, provider):
             schema_name="sticker_studio_styles", fields=fields, task="贴片风格设计",
         )
     plan = result.get("styles")
-    if not isinstance(plan, list) or len(plan) != len(directions):
-        raise openai_scene.OpenAISceneError("没有返回三套完整的贴片风格。")
+    if not isinstance(plan, list) or len(plan) < count:
+        raise openai_scene.OpenAISceneError(f"没有返回 {count} 套完整的贴片风格。")
     styles = []
     names = set()
-    for raw in plan:
+    for idx, raw in enumerate(plan[:count], 1):
         try:
             style = _normalize_style(raw)
             if style["name"] in names:
-                raise ValueError("返回了重复的贴片主题。")
+                style["name"] = f"{style['name'][:20]}·{idx}"
             names.add(style["name"])
         except ValueError as error:
             style = {"error": str(error)}
         styles.append(style)
     return styles
+
+
+def _plan_product_styles(
+    product_images, directions, provider, *, style_note="",
+    include_backdrop=False, include_foreground=False,
+    display_layout=openai_scene.DEFAULT_DISPLAY_LAYOUT,
+):
+    count = len(directions)
+    count_label = "一套" if count == 1 else f"{count}套"
+    mixed = len(product_images) > 1
+    layout_key = openai_scene.MIXED_DISPLAY_LAYOUT if mixed else (
+        display_layout if display_layout in openai_scene.DISPLAY_LAYOUTS else openai_scene.DEFAULT_DISPLAY_LAYOUT
+    )
+    layout_label, layout_rule = openai_scene.DISPLAY_LAYOUTS[layout_key]
+    prompt = (
+        f"请仔细观察上传的 {len(product_images)} 张商品参考图，识别商品品类、包装主副色、材质肌理与品牌气质，"
+        f"并按顺序为以下 {count} 个方向设计贴片套装：" + "、".join(directions) + "。"
+    )
+    if style_note:
+        prompt += f"\n用户补充风格偏好：{style_note}（请优先结合商品特色与该风格偏好）。"
+    backdrop_instruction = (
+        "同时为每套设计一段独立的 9:16 海报抽象舞台背景描述（background_prompt）："
+        "采用亮色渐变、3D 圆润亮面装饰与贴左右边缘的光带/泡泡/星芒/几何图形，中部和顶部留干净亮色净空，"
+        "与同套贴片共享配色与光感，不写任何文案、不画商品和人物。"
+        if include_backdrop else ""
+    )
+    foreground_instruction = ""
+    if include_foreground:
+        if mixed:
+            foreground_instruction = (
+                f"同时按参考图顺序逐一识别每张商品并填写 products，为每套设计覆盖全部参考商品的底部矮宽 3D 透明展台方案（foreground_prompt），"
+                f"展台材质和配色与同套贴片/底板协调，不混用品牌与外观；陈列方式为{layout_label}：{layout_rule}"
+            )
+        else:
+            foreground_instruction = (
+                f"同时为每套设计底部矮宽圆角 3D 透明商品展台方案（foreground_prompt），陈列三件照片中的同款商品，"
+                f"展台材质和配色与同套贴片/底板呼应；本次陈列方式为{layout_label}：{layout_rule}"
+            )
+    instructions = (
+        f"你为电商直播设计{count_label}与上传商品高度匹配的、可复用无字贴片底板。"
+        "首先识别简洁准确的中文商品名（product_name，2到10个字）并用一句话总结商品配色与质感（product_summary）。"
+        "随后按指定方向分别设计一套贴片：吸取商品包装的主副色调、材质语言与品类呼应的少量边角装饰母题，"
+        "主标题牌用精致的多层边框，副标题、左侧贴片、右侧三格卡和底部横栏沿用同一材质并简化装饰。"
+        f"{backdrop_instruction}{foreground_instruction}"
+        "多套方案之间必须在材质表现、边框轮廓和视觉氛围上明显拉开差异，同时都与该商品和谐搭配。"
+        "严格禁止把商品本体、商品剪影、包装瓶盒或人物画进贴片底板中，也不要画任何文字或数字。"
+        "牌面中央保持低饱和浅色平整区域供后期多语言文字排版，阴影与反光只能出现在板件轮廓之内。"
+        "给出两种与商品和谐协调的背景渐变色（swatch、accent）和对比清楚的深色字色（ink）。"
+        "font 字段只填 Sans 或 Serif，swatch、accent、ink 只填单个 #RRGGBB 十六进制颜色值。"
+        "prompt 只描述五件板件上的造型、配色、材质与边角装饰母题，排除画布背景、透明方式、外部光晕、商品本体和文字。"
+    )
+    item_fields = dict(_DESIGN_FIELDS)
+    if include_backdrop:
+        item_fields["background_prompt"] = {
+            "type": "string",
+            "description": "该套风格对应的 9:16 3D 亮面海报抽象舞台背景的主题、配色、贴边装饰与光感，不写文案、不画商品和人物",
+        }
+    if include_foreground:
+        item_fields["foreground_prompt"] = {
+            "type": "string",
+            "description": "该套风格对应的底部矮宽 3D 透明商品展台的材质、配色与商品陈列描述，不写文案",
+        }
+    fields = {
+        "product_name": {"type": "string", "description": "简短中文商品名称（2-10字）"},
+        "product_summary": {"type": "string", "description": "一句话概括商品的配色、材质和视觉气质"},
+        "styles": {"type": "array", "items": {
+            "type": "object", "properties": item_fields, "required": list(item_fields),
+            "additionalProperties": False,
+        }},
+    }
+    if include_foreground and mixed:
+        fields["products"] = openai_scene._PRODUCTS_FIELD
+    first_raw, first_mime = product_images[0]
+    additional = tuple(product_images[1:])
+    if provider == "runninghub":
+        bg_sample = ',"background_prompt":"香槟暖金与奶白高亮渐变抽象舞台，左右边缘飘浮半透明琥珀光带、细密水珠和柔光星芒"' if include_backdrop else ""
+        fg_sample = ',"foreground_prompt":"浅香槟暖金圆角阶梯展台，高光柔和，展台陈列三瓶面部精华液"' if include_foreground else ""
+        prod_sample = ',"products":[{"name":"商品1","appearance":"包装颜色与造型"}]' if (include_foreground and mixed) else ""
+        example = (
+            f'\n只返回扁平 JSON。styles 数组必须严格包含 {count} 套实际设计，字段值必须是字符串。'
+            f'格式示例：{{"product_name":"面部精华液","product_summary":"暖金玻璃瓶与透亮柔光质感"{prod_sample},'
+            '"styles":[{"name":"晶透暖金","prompt":"浅香槟玻璃边框配细金描边与微光水珠装饰",'
+            f'"font":"Serif","swatch":"#F0D9B5","accent":"#E4C29B","ink":"#5E3B1F"{bg_sample}{fg_sample}}}]}}'
+        )
+        result = runninghub_scene.plan_image(
+            first_raw, first_mime, instructions=instructions, prompt=prompt + example,
+            schema_name="sticker_studio_product_styles", fields=fields, additional_images=additional,
+        )
+    else:
+        result = openai_scene._analyze_image(
+            first_raw, first_mime, instructions=instructions, prompt=prompt,
+            schema_name="sticker_studio_product_styles", fields=fields, additional_images=additional,
+        )
+    product_name = str(result.get("product_name") or "").strip()[:16] or "商品定制"
+    product_summary = str(result.get("product_summary") or "").strip()[:120]
+    raw_products = result.get("products")
+    products = []
+    if isinstance(raw_products, list):
+        for item in raw_products:
+            if isinstance(item, dict) and isinstance(item.get("name"), str) and isinstance(item.get("appearance"), str):
+                name_val = item["name"].strip()
+                app_val = item["appearance"].strip()
+                if name_val and app_val:
+                    products.append({"name": name_val, "appearance": app_val})
+    plan = result.get("styles")
+    if not isinstance(plan, list) or len(plan) < count:
+        raise openai_scene.OpenAISceneError(f"没有返回 {count} 套完整的商品定制贴片风格。")
+    styles = []
+    names = set()
+    for idx, raw in enumerate(plan[:count], 1):
+        try:
+            style = _normalize_style(raw)
+            if style["name"] in names:
+                style["name"] = f"{style['name'][:20]}·{idx}"
+            names.add(style["name"])
+        except ValueError as error:
+            style = {"error": str(error)}
+        styles.append(style)
+    return product_name, product_summary, products, styles
 
 
 def _split_sheet(sheet):
@@ -277,7 +423,7 @@ def _split_sheet(sheet):
 
 def _layout_guide(index):
     """Show the required five silhouettes on a common vertical reference canvas."""
-    reference = tuple(STYLES)[index]
+    reference = tuple(STYLES)[index % len(STYLES)]
     width, height = (720, 1280)
     guide = Image.new("RGBA", (width, height))
     with Image.open(EXAMPLES / f"{reference}.webp") as preset:
@@ -306,6 +452,89 @@ def _generate_sheet(prompt):
         "prompt": prompt,
     })
     return openai_scene._generated_image(response)
+
+
+def _generate_backdrop(prompt, style, provider, *, diagnostic_path=None):
+    full_prompt = (
+        f"{prompt}\n{_PRODUCT_BACKDROP_RULES}\n"
+        f"主色 {style['swatch']}，辅助色 {style['accent']}，整体明亮通透，与同色系贴片协调统一。"
+    )
+    if provider == "runninghub":
+        image = runninghub_scene.render(
+            full_prompt, SIZE, references=(), cutout=False,
+            palette=(style["swatch"], style["accent"]),
+            diagnostic_path=diagnostic_path,
+        )
+    else:
+        response = openai_scene._request("/images/generations", 240, json={
+            "model": os.environ.get("OPENAI_SCENE_IMAGE_MODEL") or openai_scene.DEFAULT_IMAGE_MODEL,
+            "quality": os.environ.get("OPENAI_SCENE_IMAGE_QUALITY") or openai_scene.DEFAULT_IMAGE_QUALITY,
+            "size": f"{SIZE[0]}x{SIZE[1]}",
+            "background": "opaque",
+            "output_format": "png",
+            "prompt": full_prompt,
+        })
+        image = openai_scene._generated_image(response)
+    return ImageOps.fit(image.convert("RGB"), SIZE, Image.Resampling.LANCZOS), full_prompt
+
+
+def _generate_foreground(
+    prompt, style, product_images, reference_bg, provider, *,
+    display_layout=openai_scene.DEFAULT_DISPLAY_LAYOUT, products=(), diagnostic_path=None,
+):
+    count = len(product_images)
+    mixed = count > 1
+    layout_key = openai_scene.MIXED_DISPLAY_LAYOUT if mixed else (
+        display_layout if display_layout in openai_scene.DISPLAY_LAYOUTS else openai_scene.DEFAULT_DISPLAY_LAYOUT
+    )
+    layout_label, layout_rule = openai_scene.DISPLAY_LAYOUTS[layout_key]
+    if mixed:
+        ref_lines = "\n".join(
+            f"- 参考图 {index}：{item['name']}，{item['appearance']}"
+            for index, item in enumerate(products, 1)
+        ) if products else f"- 共 {count} 张商品参考图，请完整保留每件商品的外观与品牌标识。"
+        fg_refs = (
+            f"第 1 到第 {count} 张输入图分别是 {count} 种商品，最后一张图只用于匹配背景配色和光感。"
+            "展台上每种商品都至少出现一件，分别按对应原图还原颜色、包装、轮廓和可见标识。"
+            "保持各商品可辨认，禁止遗漏、合并或把一件商品的包装、品牌和图案移到另一件上。"
+            f"\n商品与参考图的对应关系如下\n{ref_lines}"
+        )
+    else:
+        fg_refs = openai_scene._SINGLE_FOREGROUND_RULES
+    full_prompt = (
+        f"{prompt.strip()}\n{fg_refs}\n{openai_scene._FOREGROUND_RULES}\n"
+        f"本次陈列方式为{layout_label}。{layout_rule}\n"
+        f"展台主色呼应 {style['swatch']} 与 {style['accent']}，明亮干净。"
+    )
+    ref_copy = reference_bg.convert("RGB")
+    ref_copy.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+    ref_buf = BytesIO()
+    ref_copy.save(ref_buf, "JPEG", quality=90)
+    bg_ref = (ref_buf.getvalue(), "image/jpeg")
+    if provider == "runninghub":
+        generated = runninghub_scene.render(
+            full_prompt, SIZE, references=[*product_images, bg_ref],
+            cutout=True, palette=(style["swatch"], style["accent"]),
+            diagnostic_path=diagnostic_path, kind="foreground",
+        )
+    else:
+        extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+        files = []
+        for index, (raw, media_type) in enumerate(product_images, 1):
+            name = "product" if count == 1 else f"product_{index:02d}"
+            files.append(("image[]", (f"{name}{extensions.get(media_type, '.jpg')}", raw, media_type)))
+        files.append(("image[]", ("background.jpg", *bg_ref)))
+        response = openai_scene._request("/images/edits", 240, data={
+            "model": os.environ.get("OPENAI_SCENE_IMAGE_MODEL") or openai_scene.DEFAULT_IMAGE_MODEL,
+            "quality": os.environ.get("OPENAI_SCENE_IMAGE_QUALITY") or openai_scene.DEFAULT_IMAGE_QUALITY,
+            "size": f"{SIZE[0]}x{SIZE[1]}",
+            "background": "transparent",
+            "output_format": "png",
+            "prompt": full_prompt,
+        }, files=files)
+        generated = openai_scene._generated_image(response)
+    placed = openai_scene._place_foreground(generated, SIZE)
+    return placed, full_prompt
 
 
 def _type_treatment(style, direction):
@@ -363,6 +592,39 @@ def _scene_bg_file(folder):
     return clean if clean.is_file() else (folder / "scene_background.png")
 
 
+def _bg_file(folder, style):
+    if style.get("is_scene"):
+        return _scene_bg_file(folder)
+    return folder / "backdrop.png"
+
+
+def _fg_file(folder, style):
+    if style.get("is_scene"):
+        return folder / "scene_foreground.png"
+    return folder / "foreground.png"
+
+
+def _fg_layer_image(folder, style, size, *, has_footer=False):
+    """Load and place a transparent product booth foreground cleanly above footer when present."""
+    with Image.open(_fg_file(folder, style)) as source:
+        rgba = source.convert("RGBA")
+    bounds = rgba.getchannel("A").getbbox()
+    cutout = rgba.crop(bounds) if bounds else rgba
+    width, height = size
+    if has_footer:
+        max_w = round(width * 0.88)
+        max_h = round(height * 0.225)
+        bottom_y = round(height * 0.868)
+    else:
+        max_w = round(width * 0.92)
+        max_h = round(height * 0.255)
+        bottom_y = round(height * 0.963)
+    placed = ImageOps.contain(cutout, (max_w, max_h), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", size)
+    canvas.alpha_composite(placed, ((width - placed.width) // 2, max(0, bottom_y - placed.height)))
+    return canvas, placed
+
+
 def _scene_layer_image(folder, slot, size):
     """Load a full-canvas RGBA layer and cropped component cutout from an AI scene job."""
     if slot in ("headline", "subhead"):
@@ -415,6 +677,10 @@ def _resolve_slot(slot, base_kit, component_overrides):
         if slot in ("coupon", "cards") and (folder / "stickers" / "scene_stickers.png").is_file():
             return base_kit
         return None
+    if slot == "scene_bg":
+        return base_kit if (folder / "backdrop.png").is_file() else None
+    if slot == "scene_fg":
+        return base_kit if (folder / "foreground.png").is_file() else None
     return base_kit if slot in PLACEMENT else None
 
 
@@ -426,10 +692,11 @@ def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
     component_overrides = component_overrides or {}
     base_kit = (folder, style, direction)
 
-    # Composite product booth foreground first so stickers/footer sit cleanly above it.
+    # Composite product booth foreground first; lift cleanly above footer when both are active.
+    has_footer = _resolve_slot("footer", base_kit, component_overrides) is not None
     fg_source = _resolve_slot("scene_fg", base_kit, component_overrides)
     if fg_source is not None:
-        fg_canvas, fg_cutout = _scene_layer_image(fg_source[0], "scene_fg", size)
+        fg_canvas, fg_cutout = _fg_layer_image(fg_source[0], fg_source[1], size, has_footer=has_footer)
         overlay.alpha_composite(fg_canvas)
         layers["scene_fg"] = fg_cutout
 
@@ -489,12 +756,45 @@ def _save_job(folder, job):
     staging.replace(folder / "job.json")
 
 
+def _load_product_refs(folder):
+    ref_dir = folder / "product_refs"
+    if not ref_dir.is_dir():
+        return []
+    images = []
+    for path in sorted(ref_dir.glob("ref_*.jpg")):
+        images.append((path.read_bytes(), "image/jpeg"))
+    return images
+
+
 def _run(folder, job):
     source = job["source"]
+    mode = job.get("mode") or "random"
+    include_backdrop = bool(job.get("include_backdrop")) and mode == "product"
+    include_foreground = bool(job.get("include_foreground")) and mode == "product"
+    display_layout = job.get("display_layout") or openai_scene.DEFAULT_DISPLAY_LAYOUT
+    style_note = (job.get("style_note") or "").strip()
+    guide_indices = job.get("guide_indices") or list(range(len(job["kits"])))
+    product_images = []
     if source != "example":
         try:
             directions = job["directions"]
-            styles = _plan_styles(directions, source)
+            if mode == "product":
+                product_images = _load_product_refs(folder)
+                if not product_images:
+                    raise openai_scene.OpenAISceneError("商品参考图已丢失，请重新上传。")
+                product_name, product_summary, products, styles = _plan_product_styles(
+                    product_images, directions, source,
+                    style_note=style_note,
+                    include_backdrop=include_backdrop,
+                    include_foreground=include_foreground,
+                    display_layout=display_layout,
+                )
+                job["product_name"] = product_name
+                job["product_summary"] = product_summary
+                if products:
+                    job["products"] = products
+            else:
+                styles = _plan_styles(directions, source, style_note=style_note)
         except Exception as error:
             if not isinstance(error, openai_scene.OpenAISceneError):
                 log.exception("Sticker studio planning failed for %s", job["id"])
@@ -504,12 +804,17 @@ def _run(folder, job):
             job["status"] = "error"
             _save_job(folder, job)
             return
+        product_prefix = job.get("product_name") or ""
         for kit, style in zip(job["kits"], styles):
             if "error" in style:
                 kit.update(status="error", error=style["error"])
             else:
-                kit.update(design=style, name=style["name"], swatch=style["swatch"])
+                display_name = style["name"]
+                if mode == "product" and product_prefix and product_prefix not in display_name:
+                    display_name = f"{product_prefix} · {display_name}"[:28]
+                kit.update(design=style, name=display_name, swatch=style["swatch"])
         job["phase"] = "rendering"
+        _save_job(folder, job)
     for index, kit in enumerate(job["kits"]):
         if kit["status"] == "error":
             continue
@@ -518,21 +823,64 @@ def _run(folder, job):
         style_id = kit["id"]
         style = kit.get("design") or STYLES[style_id]
         try:
+            backdrop_image = None
+            backdrop_prompt_text = ""
+            foreground_image = None
+            foreground_prompt_text = ""
             if source != "example":
                 direction = directions[index]
                 rules = _REFERENCE_SHEET_PROMPT if source == "runninghub" else SHEET_PROMPT
-                prompt = (f"{rules}\n视觉方向：{direction}。{style['prompt']}\n"
-                          f"主色 {style['swatch']}，辅助色 {style['accent']}，牌面保持低饱和浅色。")
+                if mode == "product":
+                    summary = job.get("product_summary") or ""
+                    product_line = f"商品风格定制：{job.get('product_name') or '商品'}"
+                    if summary:
+                        product_line += f"（{summary}）"
+                    note_line = f"风格偏好：{style_note}。" if style_note else ""
+                    prompt = (
+                        f"{rules}\n{product_line}。视觉方向：{direction}。{note_line}{style['prompt']}\n"
+                        f"主色 {style['swatch']}，辅助色 {style['accent']}，牌面保持低饱和浅色平整，"
+                        "严禁在底板中绘制商品本体、瓶盒、人像或任何文字。"
+                    )
+                else:
+                    note_line = f"风格偏好：{style_note}。" if style_note else ""
+                    prompt = (
+                        f"{rules}\n视觉方向：{direction}。{note_line}{style['prompt']}\n"
+                        f"主色 {style['swatch']}，辅助色 {style['accent']}，牌面保持低饱和浅色。"
+                    )
                 if source == "runninghub":
                     diagnostics = folder / "diagnostics" / style_id
                     diagnostics.mkdir(parents=True, exist_ok=True)
+                    guide_idx = guide_indices[index] if index < len(guide_indices) else index
                     sheet = runninghub_scene.render_studio(
-                        prompt, SIZE, guide=_layout_guide(index),
+                        prompt, SIZE, guide=_layout_guide(guide_idx),
                         palette=(style["swatch"], style["accent"]),
                         diagnostic_path=diagnostics / "source.png",
                     )
                 else:
                     sheet = _generate_sheet(prompt)
+                if include_backdrop:
+                    bg_desc = style.get("background_prompt") or (
+                        f"{job.get('product_name') or '商品'}主题电商直播海报背景（{job.get('product_summary') or direction}），"
+                        f"{style['prompt']}"
+                    )
+                    if style_note:
+                        bg_desc = f"{bg_desc}。风格偏好：{style_note}"
+                    bg_diag = (folder / "diagnostics" / style_id / "backdrop.png") if source == "runninghub" else None
+                    backdrop_image, backdrop_prompt_text = _generate_backdrop(
+                        bg_desc, style, source, diagnostic_path=bg_diag,
+                    )
+                if include_foreground and product_images:
+                    fg_desc = style.get("foreground_prompt") or (
+                        f"{job.get('product_name') or '商品'}专属圆润亮面 3D 展台，与{style['name']}主题协调"
+                    )
+                    ref_bg = backdrop_image if backdrop_image is not None else _gradient(style, SIZE)
+                    fg_diag = (folder / "diagnostics" / style_id / "foreground.png") if source == "runninghub" else None
+                    foreground_image, foreground_prompt_text = _generate_foreground(
+                        fg_desc, style, product_images, ref_bg, source,
+                        display_layout=display_layout,
+                        products=job.get("products") or (),
+                        diagnostic_path=fg_diag,
+                    )
             else:
                 with Image.open(EXAMPLES / f"{style_id}.webp") as example:
                     sheet = example.convert("RGBA")
@@ -541,13 +889,31 @@ def _run(folder, job):
                 staging.mkdir()
                 for slot, plate in _split_sheet(sheet):
                     plate.save(staging / f"{slot}.png")
+                if backdrop_image is not None:
+                    backdrop_image.save(staging / "backdrop.png")
+                    if backdrop_prompt_text:
+                        (staging / "backdrop-prompt.txt").write_text(backdrop_prompt_text, encoding="utf-8")
+                if foreground_image is not None:
+                    foreground_image.save(staging / "foreground.png")
+                    if foreground_prompt_text:
+                        (staging / "foreground-prompt.txt").write_text(foreground_prompt_text, encoding="utf-8")
                 preview, _ = _render(staging, style, {}, (360, 640))
                 preview.save(staging / "preview.png")
                 # The source prompts for bundled examples are kept with their assets.
                 if source != "example":
                     (staging / "prompt.txt").write_text(prompt, encoding="utf-8")
                 staging.replace(folder / style_id)
-            kit.update(status="done", preview=f"/out/sticker-studio/{job['id']}/{style_id}/preview.png")
+            done_update = {
+                "status": "done",
+                "preview": f"/out/sticker-studio/{job['id']}/{style_id}/preview.png",
+            }
+            if backdrop_image is not None:
+                done_update["background_url"] = f"/out/sticker-studio/{job['id']}/{style_id}/backdrop.png"
+                done_update["has_ai_backdrop"] = True
+            if foreground_image is not None:
+                done_update["foreground_url"] = f"/out/sticker-studio/{job['id']}/{style_id}/foreground.png"
+                done_update["has_foreground"] = True
+            kit.update(done_update)
         except openai_scene.OpenAISceneError as error:
             kit.update(status="error", error=str(error))
         except Exception:
@@ -580,9 +946,66 @@ def config():
     return {
         "source": _source(), "fields": FIELDS, "side_copy_fields": list(_SIDE_COPY_AREAS),
         "components": COMPONENTS,
+        "max_product_images": MAX_PRODUCT_IMAGES,
+        "max_style_note": MAX_STYLE_NOTE,
         "providers": {"openai": _source() == "openai",
                       "runninghub": runninghub_scene.ready() and runninghub_scene.has_planner()},
     }
+
+
+def _cleanup_stale_uploads():
+    if not PRODUCT_UPLOADS.is_dir():
+        return
+    cutoff = time.time() - 24 * 3600
+    for child in PRODUCT_UPLOADS.iterdir():
+        try:
+            if child.is_dir() and child.stat().st_mtime < cutoff:
+                shutil.rmtree(child, ignore_errors=True)
+        except OSError:
+            continue
+
+
+@router.post("/api/sticker-studio/product-images")
+async def upload_product_images(files: list[UploadFile] = File(...)):
+    if not files:
+        raise HTTPException(400, "请至少上传一张商品图")
+    if len(files) > MAX_PRODUCT_IMAGES:
+        raise HTTPException(400, f"最多支持上传 {MAX_PRODUCT_IMAGES} 张商品图")
+    _cleanup_stale_uploads()
+    upload_id = uuid.uuid4().hex
+    folder = PRODUCT_UPLOADS / upload_id
+    folder.mkdir(parents=True, exist_ok=True)
+    saved = []
+    try:
+        for index, upload in enumerate(files, 1):
+            raw = await upload.read()
+            if not raw or len(raw) > 20 * 1024 * 1024:
+                raise HTTPException(400, "单张商品图不能为空且需小于 20MB")
+            try:
+                with Image.open(BytesIO(raw)) as img:
+                    img = ImageOps.exif_transpose(img)
+                    if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                        rgba = img.convert("RGBA")
+                        canvas = Image.new("RGB", rgba.size, "white")
+                        canvas.paste(rgba, mask=rgba.getchannel("A"))
+                        rgb = canvas
+                    else:
+                        rgb = img.convert("RGB")
+                    rgb.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+                    filename = f"ref_{index:02d}.jpg"
+                    rgb.save(folder / filename, "JPEG", quality=90)
+            except HTTPException:
+                raise
+            except Exception:
+                raise HTTPException(400, f"无法读取第 {index} 张商品图，请确认图片格式") from None
+            saved.append({
+                "name": upload.filename or filename,
+                "url": f"/out/sticker-studio/_uploads/{upload_id}/{filename}",
+            })
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return {"upload_id": upload_id, "images": saved}
 
 
 def _load_job(folder):
@@ -687,10 +1110,17 @@ def _component_overrides(requested, base_id, base_kit):
             if not required_file.is_file():
                 raise HTTPException(404, f"「{COMPONENTS[slot]}」的 AI 自动布景源文件不存在")
         else:
-            if slot not in PLACEMENT:
-                raise HTTPException(400, f"贴片素材不提供「{COMPONENTS[slot]}」组件")
-            if not (source_folder / f"{slot}.png").is_file():
-                raise HTTPException(404, f"「{COMPONENTS[slot]}」的源文件已失效")
+            if slot == "scene_bg":
+                if not (source_folder / "backdrop.png").is_file():
+                    raise HTTPException(400, "该贴片素材没有配套的 AI 场景底板")
+            elif slot == "scene_fg":
+                if not (source_folder / "foreground.png").is_file():
+                    raise HTTPException(400, "该贴片素材没有配套的透明商品展台前景")
+            else:
+                if slot not in PLACEMENT:
+                    raise HTTPException(400, f"贴片素材不提供「{COMPONENTS[slot]}」组件")
+                if not (source_folder / f"{slot}.png").is_file():
+                    raise HTTPException(404, f"「{COMPONENTS[slot]}」的源文件已失效")
         overrides[slot] = kits[key]
     return overrides
 
@@ -725,6 +1155,10 @@ def _install_builtins():
 
 
 def _library_kits(folder, job):
+    mode = job.get("mode") or "random"
+    product_thumb = ""
+    if mode == "product" and (folder / "product_refs" / "ref_01.jpg").is_file():
+        product_thumb = f"/out/sticker-studio/{folder.name}/product_refs/ref_01.jpg"
     for kit in job["kits"]:
         style_id = kit["id"]
         if kit["status"] != "done" or not (style_id in STYLES or re.fullmatch(r"kit-[1-3]", style_id)):
@@ -735,11 +1169,22 @@ def _library_kits(folder, job):
             (directory / f"{slot}.png").is_file() for slot in (*PLACEMENT, "preview")
         ):
             continue
+        has_ai_backdrop = (directory / "backdrop.png").is_file()
+        has_foreground = (directory / "foreground.png").is_file()
         yield {
             "id": style_id, "batch_id": folder.name, "name": kit["name"],
-            "source": job["source"], "created": job.get("created"), "status": "done",
+            "source": job["source"], "mode": mode,
+            "product_name": job.get("product_name") or "",
+            "product_thumb": product_thumb,
+            "style_note": job.get("style_note") or "",
+            "display_layout": job.get("display_layout") or "",
+            "created": job.get("created"), "status": "done",
             "swatch": style["swatch"], "gradient": _gradient_colors(style),
             "preview": f"/out/sticker-studio/{folder.name}/{style_id}/preview.png",
+            "background_url": f"/out/sticker-studio/{folder.name}/{style_id}/backdrop.png" if has_ai_backdrop else "",
+            "has_ai_backdrop": has_ai_backdrop,
+            "foreground_url": f"/out/sticker-studio/{folder.name}/{style_id}/foreground.png" if has_foreground else "",
+            "has_foreground": has_foreground,
         }
 
 
@@ -876,10 +1321,23 @@ def active_batch():
 
 
 @router.post("/api/sticker-studio/jobs", status_code=202)
-def start(previous_id: str | None = None, provider: str | None = None):
+def start(
+    previous_id: str | None = None,
+    provider: str | None = None,
+    count: int = 3,
+    product_upload_id: str | None = None,
+    style_note: str | None = None,
+    include_backdrop: bool = True,
+    include_foreground: bool = True,
+    display_layout: str = openai_scene.DEFAULT_DISPLAY_LAYOUT,
+):
     source = provider or _source()
     if source not in ("example", "openai", "runninghub"):
         raise HTTPException(400, "生图方式无效")
+    if count not in (1, 3):
+        raise HTTPException(400, "单次生成数量仅支持 1 套或 3 套")
+    if display_layout not in ("tiered", "fan", openai_scene.MIXED_DISPLAY_LAYOUT):
+        raise HTTPException(400, "商品陈列方式无效")
     if source == "openai" and _source() != "openai":
         raise HTTPException(503, "请在服务端配置 OPENAI_API_KEY")
     if source == "runninghub" and not (runninghub_scene.ready() and runninghub_scene.has_planner()):
@@ -887,23 +1345,54 @@ def start(previous_id: str | None = None, provider: str | None = None):
     if source == "example":
         _install_builtins()
         return {"id": BUILTIN_BATCH}
+    clean_note = (style_note or "").strip()[:MAX_STYLE_NOTE]
+    upload_refs = []
+    if product_upload_id:
+        if not re.fullmatch(r"[0-9a-f]{32}", product_upload_id):
+            raise HTTPException(400, "商品图上传标识无效，请重新上传")
+        upload_dir = PRODUCT_UPLOADS / product_upload_id
+        upload_refs = sorted(upload_dir.glob("ref_*.jpg")) if upload_dir.is_dir() else []
+        if not upload_refs:
+            raise HTTPException(404, "商品图已过期或不存在，请重新上传")
     job_id = uuid.uuid4().hex
     folder = _job_folder(job_id)
-    excluded = set()
-    if previous_id and re.fullmatch(r"[0-9a-f]{32}", previous_id):
-        previous = _job_folder(previous_id) / "job.json"
-        if previous.is_file():
-            excluded.update(_load_job(previous.parent).get("directions", []))
-    directions = random.sample([item for item in _INSPIRATIONS if item not in excluded], 3)
+    folder.mkdir(parents=True)
+    mode = "product" if upload_refs else "random"
+    use_backdrop = bool(include_backdrop) and mode == "product"
+    use_foreground = bool(include_foreground) and mode == "product"
+    effective_layout = (
+        openai_scene.MIXED_DISPLAY_LAYOUT if len(upload_refs) > 1
+        else (display_layout if display_layout in ("tiered", "fan") else openai_scene.DEFAULT_DISPLAY_LAYOUT)
+    )
+    if mode == "product":
+        ref_dir = folder / "product_refs"
+        ref_dir.mkdir()
+        for src in upload_refs[:MAX_PRODUCT_IMAGES]:
+            shutil.copy2(src, ref_dir / src.name)
+        directions = list(_PRODUCT_DIRECTIONS[count])
+    else:
+        excluded = set()
+        if previous_id and re.fullmatch(r"[0-9a-f]{32}", previous_id):
+            previous = _job_folder(previous_id) / "job.json"
+            if previous.is_file():
+                excluded.update(_load_job(previous.parent).get("directions", []))
+        pool = [item for item in _INSPIRATIONS if item not in excluded]
+        if len(pool) < count:
+            pool = list(_INSPIRATIONS)
+        directions = random.sample(pool, count)
+    guide_indices = random.sample(range(len(STYLES)), count)
     job = {
-        "id": job_id, "status": "running", "source": source, "created": time.time(),
-        "phase": "planning", "directions": directions,
+        "id": job_id, "status": "running", "source": source, "mode": mode,
+        "include_backdrop": use_backdrop,
+        "include_foreground": use_foreground,
+        "display_layout": effective_layout if mode == "product" else "",
+        "style_note": clean_note, "count": count, "created": time.time(),
+        "phase": "planning", "directions": directions, "guide_indices": guide_indices,
         "kits": [
             {"id": f"kit-{i}", "name": f"风格 {i}", "swatch": "#dedbd2", "status": "queued"}
-            for i in range(1, 4)
+            for i in range(1, count + 1)
         ],
     }
-    folder.mkdir(parents=True)
     _save_job(folder, job)
     threading.Thread(target=_run, args=(folder, job), daemon=True).start()
     return {"id": job_id}
@@ -917,6 +1406,13 @@ def status(job_id: str):
         style = kit.get("design") or STYLES.get(kit["id"])
         if style:
             kit["gradient"] = _gradient_colors(style)
+        if kit.get("status") == "done":
+            if (folder / kit["id"] / "backdrop.png").is_file():
+                kit["background_url"] = f"/out/sticker-studio/{job_id}/{kit['id']}/backdrop.png"
+                kit["has_ai_backdrop"] = True
+            if (folder / kit["id"] / "foreground.png").is_file():
+                kit["foreground_url"] = f"/out/sticker-studio/{job_id}/{kit['id']}/foreground.png"
+                kit["has_foreground"] = True
     if job["status"] == "running" and time.time() - (folder / "job.json").stat().st_mtime > 16 * 60:
         job["status"] = "interrupted"
     return job
@@ -964,18 +1460,22 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
         return Response(_png(overlay), media_type="image/png", headers={
             "Content-Disposition": f'attachment; filename="{style_id}-overlay.png"',
         })
+    gradient_backdrop = _gradient(style, overlay.size)
     bg_source = _resolve_slot("scene_bg", base_kit, overrides)
     if bg_source is not None:
-        with Image.open(_scene_bg_file(bg_source[0])) as bg_img:
-            backdrop = ImageOps.fit(bg_img.convert("RGB"), overlay.size, Image.Resampling.LANCZOS)
+        with Image.open(_bg_file(bg_source[0], bg_source[1])) as bg_img:
+            active_backdrop = ImageOps.fit(bg_img.convert("RGB"), overlay.size, Image.Resampling.LANCZOS)
     else:
-        backdrop = _gradient(style, overlay.size)
-    composite = backdrop.copy()
+        active_backdrop = gradient_backdrop
+    composite = active_backdrop.copy()
     composite.paste(overlay, mask=overlay.getchannel("A"))
     if format == "gradient":
         return Response(_png(composite), media_type="image/png", headers={
             "Content-Disposition": f'attachment; filename="{style_id}-gradient.png"',
         })
+    ai_bg_source = bg_source
+    if ai_bg_source is None and not style.get("is_scene") and (folder / "backdrop.png").is_file():
+        ai_bg_source = base_kit
     data = BytesIO()
     with ZipFile(data, "w") as archive:
         for slot, plate in layers.items():
@@ -987,8 +1487,20 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
                 archive.writestr(f"blank-components/{slot}.png", _png(plate))
         archive.writestr("overlay.png", _png(overlay))
         archive.writestr("white-preview.png", _png(_white(overlay)))
-        archive.writestr("gradient-background.png", _png(backdrop))
-        archive.writestr("gradient-preview.png", _png(composite))
+        gradient_composite = gradient_backdrop.copy()
+        gradient_composite.paste(overlay, mask=overlay.getchannel("A"))
+        archive.writestr("gradient-background.png", _png(gradient_backdrop))
+        archive.writestr("gradient-preview.png", _png(gradient_composite))
+        if ai_bg_source is not None:
+            if ai_bg_source == bg_source:
+                ai_backdrop, ai_composite = active_backdrop, composite
+            else:
+                with Image.open(_bg_file(ai_bg_source[0], ai_bg_source[1])) as ai_img:
+                    ai_backdrop = ImageOps.fit(ai_img.convert("RGB"), overlay.size, Image.Resampling.LANCZOS)
+                ai_composite = ai_backdrop.copy()
+                ai_composite.paste(overlay, mask=overlay.getchannel("A"))
+            archive.writestr("ai-background.png", _png(ai_backdrop))
+            archive.writestr("ai-preview.png", _png(ai_composite))
     return Response(data.getvalue(), media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="{style_id}-sticker-kit.zip"',
     })
