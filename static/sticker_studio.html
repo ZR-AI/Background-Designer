@@ -120,14 +120,45 @@
     flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); }
   #backdrop { padding: 5px 8px; font-size: 12px; color: var(--ink); border: 1px solid var(--line);
     border-radius: 6px; background: var(--surface); }
-  .paper { width: min(100%, 346px, max(250px, 39.5vh)); aspect-ratio: 9 / 16; background: white; box-shadow: 0 6px 24px #493d2626;
-    display: grid; place-items: center; }
+  .paper { position: relative; width: min(100%, 346px, max(250px, 39.5vh)); aspect-ratio: 9 / 16; background: white; box-shadow: 0 6px 24px #493d2626;
+    display: grid; place-items: center; overflow: hidden; user-select: none; touch-action: none; }
   .paper[data-backdrop="gradient"] { background: var(--kit-background, white); }
   .paper[data-backdrop="transparent"] { background-color: white;
     background-image: conic-gradient(#e4e3df 25%, white 0 50%, #e4e3df 0 75%, white 0);
     background-size: 20px 20px; }
-  .paper img { display: block; width: 100%; height: 100%; object-fit: contain; }
-  .paper span { color: var(--muted); max-width: 72%; text-align: center; font-size: 13px; line-height: 1.6; }
+  .paper > img { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+  .paper > span { color: var(--muted); max-width: 72%; text-align: center; font-size: 13px; line-height: 1.6; }
+  .stage-layers { position: absolute; inset: 0; }
+  .stage-layer { position: absolute; transform: translate(-50%, -50%); cursor: grab;
+    outline: 1.5px dashed transparent; outline-offset: 2px; border-radius: 4px; touch-action: none; }
+  .stage-layer:hover { outline-color: rgba(64, 75, 60, .55); }
+  .stage-layer.selected { outline: 2px solid var(--accent); cursor: grabbing; }
+  .stage-layer img { display: block; width: 100%; height: 100%; pointer-events: none; user-select: none; }
+  .layer-tag { position: absolute; left: 50%; top: -22px; transform: translateX(-50%);
+    padding: 2px 6px; border-radius: 4px; background: rgba(40, 40, 36, .84); color: #fff;
+    font-size: 10px; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s; }
+  .stage-layer:hover .layer-tag, .stage-layer.selected .layer-tag { opacity: 1; }
+  .resize-handle { position: absolute; width: 11px; height: 11px; border-radius: 50%;
+    background: #fff; border: 2px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,.3);
+    display: none; touch-action: none; }
+  .stage-layer.selected .resize-handle { display: block; }
+  .resize-handle.nw { left: -6px; top: -6px; cursor: nwse-resize; }
+  .resize-handle.ne { right: -6px; top: -6px; cursor: nesw-resize; }
+  .resize-handle.sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+  .resize-handle.se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+  .center-guide { position: absolute; top: 0; bottom: 0; left: 50%; width: 0;
+    border-left: 1.5px dashed rgba(64, 75, 60, .72); pointer-events: none; z-index: 20; }
+  .stage-bar { width: 100%; display: flex; justify-content: center; align-items: center; flex-wrap: wrap;
+    gap: 8px; font-size: 12px; color: var(--muted); min-height: 28px; }
+  .stage-bar button { padding: 3px 9px; font-size: 11.5px; border-radius: 6px; }
+  .lang-box { margin-top: 12px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+  .lang-row { display: flex; align-items: center; gap: 6px; }
+  .lang-row label { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .lang-row select { flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 12px; }
+  .lang-row button { padding: 5px 8px; font-size: 11.5px; white-space: nowrap; border-radius: 6px; }
+  .lang-note { margin-top: 6px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+  .lang-note.busy { color: var(--accent); font-weight: 500; }
   #notice, #editNotice { color: #933722; }
   #notice.ok-notice, #editNotice.ok-notice { color: var(--accent); }
   .editor-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -265,6 +296,13 @@
       <div id="paper" class="paper" data-backdrop="gradient">
         <span id="empty">从素材库选择一套素材，或生成新套装</span>
         <img id="preview" alt="所选套装的直播贴片预览" hidden>
+        <div id="stageLayers" class="stage-layers" hidden></div>
+        <div id="centerGuide" class="center-guide" hidden></div>
+      </div>
+      <div class="stage-bar" id="stageBar">
+        <span id="stageHint">拖动预览中任意组件可调整位置，拖四角可等比缩放，双击复位</span>
+        <button id="centerLayerBtn" type="button" hidden>水平居中</button>
+        <button id="resetLayerBtn" type="button" hidden>复位该组件</button>
       </div>
     </section>
     <section class="editor" aria-labelledby="editorTitle">
@@ -273,6 +311,16 @@
         <button id="resetSelected" type="button" class="mini-btn" disabled>还原默认</button>
       </div>
       <p class="hint" id="copyHint">选择一套素材后即可填写文案。</p>
+      <div class="lang-box">
+        <div class="lang-row">
+          <label for="targetLang">目标语言</label>
+          <select id="targetLang" disabled>
+            <option value="zh">汉语（原文）</option>
+          </select>
+          <button id="retranslateBtn" type="button" disabled>翻译</button>
+        </div>
+        <p class="lang-note" id="langStatus">在任意语言下均可直接输入或修改文案，点「翻译」或切换语言即可自动译为所选语种。</p>
+      </div>
       <div class="text-mode">
         <label for="typography">文案样式</label>
         <select id="typography" disabled>
@@ -301,7 +349,8 @@
   const state = { job: null, selected: null, drafts: new Map(), library: [], scenes: [], filter: "product",
     libraryStatus: "loading", libraryRequest: null, followBatch: false, renderRequest: null, renderTimer: null,
     previewUrl: null, config: null, busy: false, downloading: false,
-    productUpload: null, uploadingProduct: false };
+    productUpload: null, uploadingProduct: false,
+    layers: [], activeLayer: null, translating: false, translateRequest: null };
   const params = new URLSearchParams(location.search);
   const resume = params.get("batch");
   const selectedKitKey = "sticker-studio-selected";
@@ -343,15 +392,23 @@
     el.hidden = !text;
   }
 
+  function isLayoutModified(layout) {
+    return Object.values(layout || {}).some(spec => spec && (
+      Math.abs(spec.dx || 0) > 1e-4 || Math.abs(spec.dy || 0) > 1e-4 || Math.abs((spec.scale ?? 1) - 1) > 1e-4
+    ));
+  }
+
   function isKitModified(kit) {
     if (!kit) return false;
     const draft = kitDraft(kit.batch_id, kit.id);
     const hasCopy = Object.values(draft.copy || {}).some(value => typeof value === "string" && value.trim() !== "");
+    const hasSource = Object.values(draft.sourceCopy || {}).some(value => typeof value === "string" && value.trim() !== "");
+    const hasLang = Boolean(draft.lang && draft.lang !== "zh");
     const hasDirections = Object.values(draft.directions || {}).some(value => value === "vertical");
     const hasComponents = Object.values(draft.components || {}).some(
       value => value && kitKey(value) !== kitKey(kit)
     );
-    return hasCopy || hasDirections || hasComponents;
+    return hasCopy || hasSource || hasLang || hasDirections || hasComponents || isLayoutModified(draft.layout);
   }
 
   function updateResetIndicators() {
@@ -388,9 +445,7 @@
 
   async function deleteLibraryKit(kit) {
     if (!kit || kit.source === "example" || kit.batch_id === "builtin") return;
-    const promptText = isSceneKit(kit)
-      ? `确定要删除 AI 自动布景素材「${kit.name}」吗？\n删除后也会从 AI 自动布景历史记录中移除，且不可恢复。`
-      : `确定要删除素材「${kit.name}」吗？删除后不可恢复。`;
+    const promptText = `确定要删除素材「${kit.name}」吗？删除后不可恢复。`;
     if (!window.confirm(promptText)) return;
     const deletedKey = kitKey(kit);
     const visibleBefore = filteredLibrary();
@@ -561,9 +616,13 @@
       : isExample ? "使用内置示例"
       : hasProduct ? "按商品定制生成"
       : state.job?.source === provider ? "重新运行" : "运行生成";
-    $("fields").disabled = !state.selected;
+    const currentDraft = state.selected ? kitDraft(state.selected.batch_id, state.selected.id) : null;
+    $("fields").disabled = !state.selected || state.translating;
     $("componentFields").disabled = !state.selected;
     $("typography").disabled = !state.selected;
+    $("targetLang").disabled = !state.selected || state.translating || !state.config?.translate_ready;
+    $("retranslateBtn").disabled = !state.selected || state.translating || !state.config?.translate_ready
+      || !(hasNonEmptyCopy(currentDraft?.copy) || hasNonEmptyCopy(currentDraft?.sourceCopy));
     $("resetSelected").disabled = !state.selected;
     $("copyHint").textContent = state.selected
       ? (sideCopyFields().length ? "支持汉语、英语、越南语、泰语、马来语、菲律宾语、新加坡、东南亚、东亚及俄语混排；侧边文案可按回车换行。"
@@ -629,9 +688,24 @@
     if (stored?.copy) {
       stored.directions ||= {};
       stored.components ||= {};
+      stored.layout ||= {};
+      stored.lang ||= "zh";
+      stored.translations ||= {};
+      if (!stored.sourceCopy) {
+        stored.sourceCopy = stored.lang === "zh" ? { ...stored.copy } : {};
+      }
       return stored;
     }
-    const draft = { copy: stored || {}, directions: {}, components: {} };
+    const baseCopy = stored || {};
+    const draft = {
+      copy: baseCopy,
+      sourceCopy: { ...baseCopy },
+      lang: "zh",
+      translations: {},
+      directions: {},
+      components: {},
+      layout: {},
+    };
     drafts[id] = draft;
     return draft;
   }
@@ -684,21 +758,334 @@
     }
   }
 
+  function clamp(val, min, max) {
+    return Math.max(min, Math.min(max, val));
+  }
+
+  function hasNonEmptyCopy(map) {
+    return Object.values(map || {}).some(value => typeof value === "string" && value.trim() !== "");
+  }
+
+  function syncCopyInputs(copyMap) {
+    for (const input of $("fields").querySelectorAll("input, textarea")) {
+      input.value = (copyMap && copyMap[input.name]) || "";
+    }
+  }
+
+  function setupTranslateLanguages(languages) {
+    const select = $("targetLang");
+    select.replaceChildren();
+    const entries = Object.entries(languages || { zh: "汉语（原文）" });
+    for (const [code, label] of entries) {
+      select.add(new Option(label, code));
+    }
+  }
+
+  function syncLangUI() {
+    const statusEl = $("langStatus");
+    const retranslateBtn = $("retranslateBtn");
+    if (!state.selected) {
+      $("targetLang").value = "zh";
+      retranslateBtn.textContent = "翻译";
+      statusEl.classList.remove("busy");
+      statusEl.textContent = "在任意语言下均可直接输入或修改文案，点「翻译」或切换语言即可自动译为所选语种。";
+      return;
+    }
+    const draft = kitDraft(state.selected.batch_id, state.selected.id);
+    const lang = draft.lang || "zh";
+    $("targetLang").value = lang;
+    retranslateBtn.textContent = state.translating ? "翻译中…" : "翻译";
+    statusEl.classList.toggle("busy", state.translating);
+    if (state.translating) {
+      const langName = state.config?.translate_languages?.[lang] || lang;
+      statusEl.textContent = `正在由 DeepSeek 翻译为「${langName}」…`;
+    } else if (!state.config?.translate_ready) {
+      statusEl.textContent = "未配置 DEEPSEEK_API_KEY，暂不可自动翻译（仍可直接手输多语言）。";
+    } else if (lang !== "zh") {
+      const langName = state.config?.translate_languages?.[lang] || lang;
+      statusEl.textContent = `当前目标语言「${langName}」：可直接改文案后点「翻译」，切其他语言将自动基于底稿重译。`;
+    } else {
+      statusEl.textContent = "输入文案后切换目标语言或点击「翻译」，将自动由 DeepSeek 译为所选语言。";
+    }
+  }
+
+  async function switchTargetLanguage(newLang, triggeredByButton = false) {
+    if (!state.selected) return;
+    const { batch_id: batch, id } = state.selected;
+    const draft = kitDraft(batch, id);
+    state.translateRequest?.abort();
+    message("editNotice", "");
+
+    if (!hasNonEmptyCopy(draft.sourceCopy) && hasNonEmptyCopy(draft.copy)) {
+      draft.sourceCopy = { ...draft.copy };
+    }
+
+    if (newLang === "zh" && !triggeredByButton) {
+      draft.lang = "zh";
+      draft.copy = { ...(draft.sourceCopy || {}) };
+      saveDrafts(batch);
+      syncCopyInputs(draft.copy);
+      syncLangUI();
+      updateControls();
+      clearTimeout(state.renderTimer);
+      renderPreview();
+      return;
+    }
+
+    draft.lang = newLang;
+    saveDrafts(batch);
+
+    if (!triggeredByButton && draft.translations[newLang]) {
+      draft.copy = { ...draft.translations[newLang] };
+      saveDrafts(batch);
+      syncCopyInputs(draft.copy);
+      syncLangUI();
+      updateControls();
+      clearTimeout(state.renderTimer);
+      renderPreview();
+      return;
+    }
+
+    const sourcePayload = hasNonEmptyCopy(draft.sourceCopy) ? draft.sourceCopy : draft.copy;
+    if (!hasNonEmptyCopy(sourcePayload)) {
+      syncLangUI();
+      updateControls();
+      return;
+    }
+
+    const controller = new AbortController();
+    state.translateRequest = controller;
+    state.translating = true;
+    syncLangUI();
+    updateControls();
+    try {
+      const response = await request("/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target_lang: newLang, texts: sourcePayload, force: triggeredByButton }),
+        signal: controller.signal,
+      });
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      const translated = data.translations || {};
+      if (newLang === "zh") {
+        draft.sourceCopy = { ...translated };
+        draft.translations = {};
+      } else {
+        draft.translations[newLang] = { ...translated };
+      }
+      draft.copy = { ...translated };
+      saveDrafts(batch);
+      syncCopyInputs(draft.copy);
+      clearTimeout(state.renderTimer);
+      renderPreview();
+      const langName = state.config?.translate_languages?.[newLang] || newLang;
+      message("editNotice", data.cached ? `已加载「${langName}」译文` : `已翻译为「${langName}」`, true);
+    } catch (error) {
+      if (!controller.signal.aborted) message("editNotice", error.message);
+    } finally {
+      if (state.translateRequest === controller) state.translateRequest = null;
+      state.translating = false;
+      syncLangUI();
+      updateControls();
+    }
+  }
+
   function updateDraft(section, name, value) {
     if (!state.selected) return;
     const { batch_id: batch, id } = state.selected;
-    const fields = kitDraft(batch, id)[section];
-    if (value === null) delete fields[name];
-    else fields[name] = value;
+    const draft = kitDraft(batch, id);
+    if (section === "copy") {
+      draft.copy[name] = value;
+      draft.sourceCopy[name] = value;
+      draft.translations = {};
+      syncLangUI();
+    } else {
+      const fields = draft[section];
+      if (value === null) delete fields[name];
+      else fields[name] = value;
+    }
     saveDrafts(batch);
     if (section === "components") {
       updateStageBackdrop();
       updateCopyFieldStates();
     }
-    updateResetIndicators();
+    updateControls();
     state.renderRequest?.abort();
     clearTimeout(state.renderTimer);
     state.renderTimer = setTimeout(renderPreview, 220);
+  }
+
+  function getLayerTransform(slot) {
+    if (!state.selected) return { dx: 0, dy: 0, scale: 1 };
+    const spec = kitDraft(state.selected.batch_id, state.selected.id).layout?.[slot];
+    return {
+      dx: Number.isFinite(spec?.dx) ? spec.dx : 0,
+      dy: Number.isFinite(spec?.dy) ? spec.dy : 0,
+      scale: Number.isFinite(spec?.scale) ? spec.scale : 1,
+    };
+  }
+
+  function setLayerTransform(slot, dx, dy, scale, persist = true) {
+    if (!state.selected) return;
+    const { batch_id: batch, id } = state.selected;
+    const draft = kitDraft(batch, id);
+    const cleanDx = clamp(Math.round(dx * 10000) / 10000, -0.85, 0.85);
+    const cleanDy = clamp(Math.round(dy * 10000) / 10000, -0.85, 0.85);
+    const cleanScale = clamp(Math.round(scale * 1000) / 1000, 0.35, 2.2);
+    if (Math.abs(cleanDx) < 1e-4 && Math.abs(cleanDy) < 1e-4 && Math.abs(cleanScale - 1) < 1e-4) {
+      delete draft.layout[slot];
+    } else {
+      draft.layout[slot] = { dx: cleanDx, dy: cleanDy, scale: cleanScale };
+    }
+    const el = $("stageLayers").querySelector(`[data-slot="${slot}"]`);
+    const meta = state.layers.find(item => item.slot === slot);
+    if (el && meta) applyLayerBox(el, meta, { dx: cleanDx, dy: cleanDy, scale: cleanScale });
+    updateStageBar();
+    if (persist) {
+      saveDrafts(batch);
+      updateResetIndicators();
+    }
+  }
+
+  function applyLayerBox(el, meta, transform) {
+    el.style.left = ((meta.cx + transform.dx) * 100).toFixed(3) + "%";
+    el.style.top = ((meta.cy + transform.dy) * 100).toFixed(3) + "%";
+    el.style.width = (meta.w * transform.scale * 100).toFixed(3) + "%";
+    el.style.height = (meta.h * transform.scale * 100).toFixed(3) + "%";
+    const tag = el.querySelector(".layer-tag");
+    if (tag) tag.textContent = `${meta.label} · ${Math.round(transform.scale * 100)}%`;
+  }
+
+  function updateStageBar() {
+    const active = state.layers.find(item => item.slot === state.activeLayer);
+    if (!active) {
+      $("stageHint").textContent = state.selected
+        ? "拖动预览中任意组件可调整位置，拖四角可等比缩放，双击复位"
+        : "选择一套素材后即可预览与调整组件位置";
+      $("centerLayerBtn").hidden = true;
+      $("resetLayerBtn").hidden = true;
+      return;
+    }
+    const tf = getLayerTransform(active.slot);
+    $("stageHint").textContent = `已选「${active.label}」· 缩放 ${Math.round(tf.scale * 100)}%（可用方向键微调）`;
+    $("centerLayerBtn").hidden = false;
+    $("resetLayerBtn").hidden = false;
+  }
+
+  function selectStageLayer(slot) {
+    state.activeLayer = slot;
+    for (const node of $("stageLayers").children) {
+      node.classList.toggle("selected", node.dataset.slot === slot);
+    }
+    updateStageBar();
+  }
+
+  function attachLayerInteraction(el, meta) {
+    el.addEventListener("dblclick", event => {
+      event.stopPropagation();
+      setLayerTransform(meta.slot, 0, 0, 1, true);
+    });
+
+    el.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      event.stopPropagation();
+      selectStageLayer(meta.slot);
+      const paperRect = $("paper").getBoundingClientRect();
+      if (!paperRect.width || !paperRect.height) return;
+      const startTf = getLayerTransform(meta.slot);
+      const handle = event.target.closest(".resize-handle");
+
+      if (handle) {
+        const centerX = paperRect.left + (meta.cx + startTf.dx) * paperRect.width;
+        const centerY = paperRect.top + (meta.cy + startTf.dy) * paperRect.height;
+        const startDist = Math.max(12, Math.hypot(event.clientX - centerX, event.clientY - centerY));
+        handle.setPointerCapture(event.pointerId);
+        const onMove = moveEvent => {
+          const curDist = Math.max(8, Math.hypot(moveEvent.clientX - centerX, moveEvent.clientY - centerY));
+          const nextScale = clamp(startTf.scale * (curDist / startDist), 0.35, 2.2);
+          setLayerTransform(meta.slot, startTf.dx, startTf.dy, nextScale, false);
+        };
+        const onEnd = () => {
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onEnd);
+          handle.removeEventListener("pointercancel", onEnd);
+          const finalTf = getLayerTransform(meta.slot);
+          setLayerTransform(meta.slot, finalTf.dx, finalTf.dy, finalTf.scale, true);
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onEnd);
+        handle.addEventListener("pointercancel", onEnd);
+        return;
+      }
+
+      const startX = event.clientX;
+      const startY = event.clientY;
+      el.setPointerCapture(event.pointerId);
+      const onMove = moveEvent => {
+        let nextDx = clamp(startTf.dx + (moveEvent.clientX - startX) / paperRect.width, -0.85, 0.85);
+        const nextDy = clamp(startTf.dy + (moveEvent.clientY - startY) / paperRect.height, -0.85, 0.85);
+        const centerOffset = (meta.cx + nextDx) - 0.5;
+        if (Math.abs(centerOffset) < 0.012) {
+          nextDx = 0.5 - meta.cx;
+          $("centerGuide").hidden = false;
+        } else {
+          $("centerGuide").hidden = true;
+        }
+        setLayerTransform(meta.slot, nextDx, nextDy, startTf.scale, false);
+      };
+      const onEnd = () => {
+        $("centerGuide").hidden = true;
+        el.removeEventListener("pointermove", onMove);
+        el.removeEventListener("pointerup", onEnd);
+        el.removeEventListener("pointercancel", onEnd);
+        const finalTf = getLayerTransform(meta.slot);
+        setLayerTransform(meta.slot, finalTf.dx, finalTf.dy, finalTf.scale, true);
+      };
+      el.addEventListener("pointermove", onMove);
+      el.addEventListener("pointerup", onEnd);
+      el.addEventListener("pointercancel", onEnd);
+    });
+  }
+
+  function renderStageLayers(layers) {
+    state.layers = layers || [];
+    const container = $("stageLayers");
+    container.replaceChildren();
+    if (!state.layers.length) {
+      container.hidden = true;
+      state.activeLayer = null;
+      updateStageBar();
+      return;
+    }
+    if (state.activeLayer && !state.layers.some(item => item.slot === state.activeLayer)) {
+      state.activeLayer = null;
+    }
+    for (const meta of state.layers) {
+      const el = document.createElement("div");
+      const img = document.createElement("img");
+      const tag = document.createElement("span");
+      el.className = "stage-layer" + (meta.slot === state.activeLayer ? " selected" : "");
+      el.dataset.slot = meta.slot;
+      img.src = meta.image;
+      img.alt = meta.label;
+      img.draggable = false;
+      tag.className = "layer-tag";
+      el.append(img, tag);
+      for (const corner of ["nw", "ne", "sw", "se"]) {
+        const handle = document.createElement("span");
+        handle.className = "resize-handle " + corner;
+        handle.dataset.corner = corner;
+        el.append(handle);
+      }
+      applyLayerBox(el, meta, getLayerTransform(meta.slot));
+      attachLayerInteraction(el, meta);
+      container.append(el);
+    }
+    $("preview").hidden = true;
+    $("empty").hidden = true;
+    container.hidden = false;
+    updateStageBar();
   }
 
   function lastSelected() {
@@ -712,8 +1099,15 @@
   function setPreview(url, objectUrl = false) {
     if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
     state.previewUrl = objectUrl ? url : null;
-    $("preview").hidden = !url;
-    $("empty").hidden = !!url;
+    if (!url) {
+      state.layers = [];
+      state.activeLayer = null;
+      $("stageLayers").replaceChildren();
+      $("stageLayers").hidden = true;
+      updateStageBar();
+    }
+    $("preview").hidden = !url || !$("stageLayers").hidden;
+    $("empty").hidden = !!url || !$("stageLayers").hidden;
     if (url) $("preview").src = url;
     else $("preview").removeAttribute("src");
   }
@@ -723,11 +1117,12 @@
     state.renderRequest?.abort();
     const controller = new AbortController();
     state.renderRequest = controller;
-    message("editNotice", "");
     try {
-      const response = await request(renderPath("preview"), payload(controller.signal));
-      const blob = await response.blob();
-      if (!controller.signal.aborted) setPreview(URL.createObjectURL(blob), true);
+      const query = new URLSearchParams({ typography: $("typography").value });
+      const url = "/jobs/" + state.selected.batch_id + "/" + state.selected.id + "/layers?" + query;
+      const response = await request(url, payload(controller.signal, false));
+      const data = await response.json();
+      if (!controller.signal.aborted) renderStageLayers(data.layers || []);
     } catch (error) {
       if (!controller.signal.aborted) message("editNotice", error.message);
     }
@@ -738,10 +1133,10 @@
     return "/jobs/" + state.selected.batch_id + "/" + state.selected.id + "/render?" + query;
   }
 
-  function payload(signal) {
-    const { copy, directions, components } = kitDraft(state.selected.batch_id, state.selected.id);
-    const data = Object.keys(componentFields()).length ? { copy, directions, components }
-      : sideCopyFields().length ? { copy, directions } : copy;
+  function payload(signal, includeLayout = true) {
+    const { copy, directions, components, layout } = kitDraft(state.selected.batch_id, state.selected.id);
+    const data = { copy, directions, components };
+    if (includeLayout && layout && Object.keys(layout).length) data.layout = layout;
     return { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data), signal };
   }
@@ -758,8 +1153,14 @@
 
   function selectKit(kit) {
     state.renderRequest?.abort();
+    state.translateRequest?.abort();
+    state.translating = false;
     clearTimeout(state.renderTimer);
     state.selected = kit;
+    state.activeLayer = null;
+    state.layers = [];
+    $("stageLayers").replaceChildren();
+    $("stageLayers").hidden = true;
     state.followBatch = false;
     const key = kitKey(kit);
     params.set("kit", key);
@@ -771,16 +1172,15 @@
     setPreview(kit.preview);
     message("editNotice", "");
     const draft = kitDraft(kit.batch_id, kit.id);
-    for (const input of $("fields").querySelectorAll("input, textarea")) {
-      input.value = draft.copy[input.name] || "";
-    }
+    syncCopyInputs(draft.copy);
     for (const select of $("fields").querySelectorAll("select")) {
       select.value = draft.directions[select.dataset.field] === "vertical" ? "vertical" : "horizontal";
     }
     syncComponentChoices();
     updateCopyFieldStates();
-    const hasMixedComponents = Object.keys(componentFields()).some(slot => draft.components[slot]);
-    if (isSceneKit(kit) || hasMixedComponents || Object.values(draft.copy).some(value => value.trim())) renderPreview();
+    syncLangUI();
+    updateStageBar();
+    renderPreview();
     updateControls();
     if (state.filter !== filter) {
       state.filter = filter;
@@ -1303,12 +1703,52 @@
     clearTimeout(state.renderTimer);
     renderPreview();
   };
+  $("targetLang").onchange = () => switchTargetLanguage($("targetLang").value, false);
+  $("retranslateBtn").onclick = () => switchTargetLanguage($("targetLang").value, true);
+  $("paper").addEventListener("pointerdown", event => {
+    if (!event.target.closest(".stage-layer")) selectStageLayer(null);
+  });
+  $("centerLayerBtn").onclick = () => {
+    const active = state.layers.find(item => item.slot === state.activeLayer);
+    if (!active) return;
+    const tf = getLayerTransform(active.slot);
+    setLayerTransform(active.slot, 0.5 - active.cx, tf.dy, tf.scale, true);
+  };
+  $("resetLayerBtn").onclick = () => {
+    if (!state.activeLayer) return;
+    setLayerTransform(state.activeLayer, 0, 0, 1, true);
+  };
+  document.addEventListener("keydown", event => {
+    if (!state.activeLayer || !state.selected) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (event.key === "Escape") {
+      selectStageLayer(null);
+      return;
+    }
+    const step = event.shiftKey ? 0.02 : 0.005;
+    const tf = getLayerTransform(state.activeLayer);
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setLayerTransform(state.activeLayer, tf.dx - step, tf.dy, tf.scale, true);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setLayerTransform(state.activeLayer, tf.dx + step, tf.dy, tf.scale, true);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setLayerTransform(state.activeLayer, tf.dx, tf.dy - step, tf.scale, true);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setLayerTransform(state.activeLayer, tf.dx, tf.dy + step, tf.scale, true);
+    }
+  });
 
   (async () => {
     try {
       state.config = await (await request("/config")).json();
       $("provider").value = state.config.source === "example" && state.config.providers?.runninghub
         ? "runninghub" : state.config.source;
+      setupTranslateLanguages(state.config.translate_languages);
       setupFields(state.config.fields);
       setupComponentFields(componentFields());
       showProvider();

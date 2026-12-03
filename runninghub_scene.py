@@ -283,7 +283,7 @@ def _execute(prompt, size, references, *, diagnostic_path=None):
                     app_id = TEXT_APP
                 rh_published.run_app(app_id, values, str(output), timeout=240, queue_wait=0, api_key=key)
 
-            rh_h3.with_failover(_run_with_key, queue_wait=60)
+            rh_h3.with_failover(_run_with_key, queue_wait=180, sleep_seconds=8)
             with Image.open(output) as source:
                 image = source.convert("RGBA")
             if diagnostic_path is not None:

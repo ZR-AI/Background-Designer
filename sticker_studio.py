@@ -1,8 +1,11 @@
 """Generate editable sets of transparent livestream graphics without product inputs."""
 
+import base64
+from collections import OrderedDict
 from io import BytesIO
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import random
@@ -20,6 +23,7 @@ from fastapi.responses import FileResponse, Response
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
 
+import live_materials
 import openai_scene
 import runninghub_scene
 import sticker_fonts
@@ -40,9 +44,30 @@ BUILTIN_BATCH = "builtin"
 SCENE_BATCH = "scene"
 NONE_BATCH = "none"
 _BUILTIN_LOCK = threading.Lock()
+_TRANSLATE_LOCK = threading.Lock()
+_TRANSLATE_CACHE = OrderedDict()
 _SCENE_DELETE_HOOKS = []
 router = APIRouter()
 log = logging.getLogger(__name__)
+
+TRANSLATE_LANGS = {
+    "zh": ("汉语（原文）", "Simplified Chinese"),
+    "en": ("英语 · English", "natural, punchy e-commerce livestream English"),
+    "sg": ("新加坡语 · Singapore (EN/ZH)", "Singapore e-commerce livestream English (concise retail phrasing suitable for Singapore TikTok/Shopee)"),
+    "vi": ("越南语 · Tiếng Việt", "natural Vietnamese for e-commerce livestream stickers"),
+    "th": ("泰语 · ไทย", "concise, natural Thai for e-commerce livestream stickers"),
+    "ms": ("马来语 · Bahasa Melayu", "natural Bahasa Melayu for Malaysian e-commerce livestream stickers"),
+    "fil": ("菲律宾语 · Filipino / Taglish", "natural Filipino / Taglish for Philippine e-commerce livestream stickers"),
+    "id": ("印尼语 · Bahasa Indonesia（东南亚）", "natural Bahasa Indonesia for Indonesian e-commerce livestream stickers"),
+    "km": ("高棉语 · ភាសាខ្មែរ（东南亚）", "concise, natural Khmer (Cambodian) for e-commerce livestream stickers"),
+    "my": ("缅甸语 · မြန်မာ（东南亚）", "concise, natural Burmese (Myanmar) for e-commerce livestream stickers"),
+    "lo": ("老挝语 · ລາວ（东南亚）", "concise, natural Lao for e-commerce livestream stickers"),
+    "zh-TW": ("繁体中文 · 繁體中文（东亚）", "idiomatic Traditional Chinese (Taiwan/HK e-commerce phrasing)"),
+    "ja": ("日语 · 日本語（东亚）", "concise, natural Japanese for e-commerce livestream graphics"),
+    "ko": ("韩语 · 한국어（东亚）", "concise, natural Korean for e-commerce livestream graphics"),
+    "ru": ("俄语 · Русский", "concise, punchy Russian for e-commerce livestream graphics"),
+}
+_MOVABLE_SLOTS = ("scene_fg", "headline", "subhead", "coupon", "cards", "footer")
 
 
 def register_scene_delete_hook(callback):
@@ -604,7 +629,34 @@ def _fg_file(folder, style):
     return folder / "foreground.png"
 
 
-def _fg_layer_image(folder, style, size, *, has_footer=False):
+def _composite_clipped(canvas, layer, dest):
+    """Alpha-composite layer onto canvas safely even if dest is partially outside bounds."""
+    x, y = dest
+    cw, ch = canvas.size
+    lw, lh = layer.size
+    sx0 = max(0, -x)
+    sy0 = max(0, -y)
+    dx0 = max(0, x)
+    dy0 = max(0, y)
+    w = min(lw - sx0, cw - dx0)
+    h = min(lh - sy0, ch - dy0)
+    if w <= 0 or h <= 0:
+        return
+    patch = layer if (sx0 == 0 and sy0 == 0 and w == lw and h == lh) else layer.crop((sx0, sy0, sx0 + w, sy0 + h))
+    canvas.alpha_composite(patch, (dx0, dy0))
+
+
+def _layout_params(layout_overrides, slot):
+    spec = (layout_overrides or {}).get(slot)
+    if not isinstance(spec, dict):
+        return 0.0, 0.0, 1.0
+    dx = max(-0.85, min(0.85, float(spec.get("dx", 0.0))))
+    dy = max(-0.85, min(0.85, float(spec.get("dy", 0.0))))
+    scale = max(0.35, min(2.2, float(spec.get("scale", 1.0))))
+    return dx, dy, scale
+
+
+def _fg_layer_image(folder, style, size, *, has_footer=False, transform=(0.0, 0.0, 1.0)):
     """Load and place a transparent product booth foreground cleanly above footer when present."""
     with Image.open(_fg_file(folder, style)) as source:
         rgba = source.convert("RGBA")
@@ -619,47 +671,85 @@ def _fg_layer_image(folder, style, size, *, has_footer=False):
         max_w = round(width * 0.92)
         max_h = round(height * 0.255)
         bottom_y = round(height * 0.963)
-    placed = ImageOps.contain(cutout, (max_w, max_h), Image.Resampling.LANCZOS)
+    base_placed = ImageOps.contain(cutout, (max_w, max_h), Image.Resampling.LANCZOS)
+    cx0 = width / 2
+    cy0 = max(0, bottom_y - base_placed.height) + base_placed.height / 2
+    dx, dy, scale = transform
+    if abs(scale - 1.0) > 1e-4:
+        placed = ImageOps.contain(
+            cutout,
+            (max(12, round(max_w * scale)), max(12, round(max_h * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    else:
+        placed = base_placed
+    cx = cx0 + dx * width
+    cy = cy0 + dy * height
     canvas = Image.new("RGBA", size)
-    canvas.alpha_composite(placed, ((width - placed.width) // 2, max(0, bottom_y - placed.height)))
-    return canvas, placed
+    _composite_clipped(canvas, placed, (round(cx - placed.width / 2), round(cy - placed.height / 2)))
+    geom = (cx0 / width, cy0 / height, base_placed.width / width, base_placed.height / height)
+    return canvas, placed, geom
 
 
-def _scene_layer_image(folder, slot, size):
-    """Load a full-canvas RGBA layer and cropped component cutout from an AI scene job."""
+def _scene_layer_image(folder, slot, size, *, transform=(0.0, 0.0, 1.0)):
+    """Load a full-canvas RGBA layer, cropped cutout, and normalized default geometry from an AI scene job."""
+    width, height = size
+    dx, dy, scale = transform
     if slot in ("headline", "subhead"):
         filename = "scene_headline.png" if slot == "headline" else "scene_subhead.png"
         left, top, right, bottom = _SCENE_TOP_PLACEMENT[slot]
+        base_box = (round((right - left) * width), round((bottom - top) * height))
         with Image.open(folder / filename) as source:
-            plate = ImageOps.contain(source.convert("RGBA"), (
-                round((right - left) * size[0]), round((bottom - top) * size[1]),
-            ), Image.Resampling.LANCZOS)
+            rgba = source.convert("RGBA")
+        base_plate = ImageOps.contain(rgba, base_box, Image.Resampling.LANCZOS)
+        cx0 = (left + right) * width / 2
+        cy0 = (top + bottom) * height / 2
+        if abs(scale - 1.0) > 1e-4:
+            plate = ImageOps.contain(
+                rgba,
+                (max(12, round(base_box[0] * scale)), max(12, round(base_box[1] * scale))),
+                Image.Resampling.LANCZOS,
+            )
+        else:
+            plate = base_plate
+        cx = cx0 + dx * width
+        cy = cy0 + dy * height
         canvas = Image.new("RGBA", size)
-        dest = (round((left + right) * size[0] / 2 - plate.width / 2),
-                round((top + bottom) * size[1] / 2 - plate.height / 2))
-        canvas.alpha_composite(plate, dest)
-        return canvas, plate
-    if slot == "scene_fg":
-        with Image.open(folder / "scene_foreground.png") as source:
-            layer = ImageOps.contain(source.convert("RGBA"), size, Image.Resampling.LANCZOS)
-        canvas = Image.new("RGBA", size)
-        canvas.alpha_composite(layer, ((size[0] - layer.width) // 2, size[1] - layer.height))
-        bounds = canvas.getchannel("A").getbbox()
-        return canvas, (canvas.crop(bounds) if bounds else canvas)
+        _composite_clipped(canvas, plate, (round(cx - plate.width / 2), round(cy - plate.height / 2)))
+        geom = (cx0 / width, cy0 / height, base_plate.width / width, base_plate.height / height)
+        return canvas, plate, geom
     if slot in ("coupon", "cards"):
         with Image.open(folder / "stickers" / "scene_stickers.png") as source:
-            canvas = source.convert("RGBA")
-        if canvas.size != size:
-            canvas = canvas.resize(size, Image.Resampling.LANCZOS)
-        arr = np.array(canvas, dtype=np.uint8)
-        mid = size[0] // 2
+            raw = source.convert("RGBA")
+        if raw.size != size:
+            raw = raw.resize(size, Image.Resampling.LANCZOS)
+        arr = np.array(raw, dtype=np.uint8)
+        mid = width // 2
         if slot == "coupon":
             arr[:, mid:, 3] = 0
         else:
             arr[:, :mid, 3] = 0
         half = Image.fromarray(arr, "RGBA")
         bounds = half.getchannel("A").getbbox()
-        return half, (half.crop(bounds) if bounds else half)
+        if not bounds:
+            return half, half, (0.5, 0.5, 0.0, 0.0)
+        bx0, by0, bx1, by1 = bounds
+        cutout = half.crop(bounds)
+        cx0 = (bx0 + bx1) / 2
+        cy0 = (by0 + by1) / 2
+        if abs(scale - 1.0) > 1e-4:
+            scaled = cutout.resize(
+                (max(12, round(cutout.width * scale)), max(12, round(cutout.height * scale))),
+                Image.Resampling.LANCZOS,
+            )
+        else:
+            scaled = cutout
+        cx = cx0 + dx * width
+        cy = cy0 + dy * height
+        canvas = Image.new("RGBA", size)
+        _composite_clipped(canvas, scaled, (round(cx - scaled.width / 2), round(cy - scaled.height / 2)))
+        geom = (cx0 / width, cy0 / height, cutout.width / width, cutout.height / height)
+        return canvas, scaled, geom
     raise ValueError(f"Unsupported scene layer slot: {slot}")
 
 
@@ -685,35 +775,55 @@ def _resolve_slot(slot, base_kit, component_overrides):
 
 
 def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
-            copy_directions=None, component_overrides=None):
+            copy_directions=None, component_overrides=None, layout_overrides=None, return_meta=False):
     layers = {}
+    meta = []
     overlay = Image.new("RGBA", size)
     copy_directions = copy_directions or {}
     component_overrides = component_overrides or {}
+    layout_overrides = layout_overrides or {}
     base_kit = (folder, style, direction)
+    width, height = size
 
     # Composite product booth foreground first; lift cleanly above footer when both are active.
     has_footer = _resolve_slot("footer", base_kit, component_overrides) is not None
     fg_source = _resolve_slot("scene_fg", base_kit, component_overrides)
     if fg_source is not None:
-        fg_canvas, fg_cutout = _fg_layer_image(fg_source[0], fg_source[1], size, has_footer=has_footer)
+        fg_transform = _layout_params(layout_overrides, "scene_fg")
+        fg_canvas, fg_cutout, fg_geom = _fg_layer_image(
+            fg_source[0], fg_source[1], size, has_footer=has_footer, transform=fg_transform,
+        )
         overlay.alpha_composite(fg_canvas)
         layers["scene_fg"] = fg_cutout
+        if return_meta and fg_geom[2] > 0 and fg_geom[3] > 0:
+            meta.append(("scene_fg", fg_cutout, fg_geom))
 
     for slot, (left, top, right, bottom) in PLACEMENT.items():
         resolved = _resolve_slot(slot, base_kit, component_overrides)
         if resolved is None:
             continue
+        dx, dy, scale = _layout_params(layout_overrides, slot)
         source_folder, source_style, source_direction = resolved
         if source_style.get("is_scene"):
-            scene_canvas, scene_cutout = _scene_layer_image(source_folder, slot, size)
+            scene_canvas, scene_cutout, scene_geom = _scene_layer_image(
+                source_folder, slot, size, transform=(dx, dy, scale),
+            )
             overlay.alpha_composite(scene_canvas)
             layers[slot] = scene_cutout
+            if return_meta and scene_geom[2] > 0 and scene_geom[3] > 0:
+                meta.append((slot, scene_cutout, scene_geom))
             continue
+        base_box = (round((right - left) * width), round((bottom - top) * height))
         with Image.open(source_folder / f"{slot}.png") as source:
-            plate = ImageOps.contain(source, (
-                round((right - left) * size[0]), round((bottom - top) * size[1]),
-            ), Image.Resampling.LANCZOS)
+            base_plate = ImageOps.contain(source, base_box, Image.Resampling.LANCZOS)
+            if abs(scale - 1.0) > 1e-4:
+                plate = ImageOps.contain(
+                    source,
+                    (max(16, round(base_box[0] * scale)), max(16, round(base_box[1] * scale))),
+                    Image.Resampling.LANCZOS,
+                )
+            else:
+                plate = base_plate
         fields = _CARD_COPY_AREAS if slot == "cards" else (slot,)
         for field in fields:
             text = copy.get(field)
@@ -733,10 +843,18 @@ def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
             else:
                 inset = (.17, .27, .83, .73)
             _text(plate, text, inset, source_style, font, title, treatment, flow=flow)
-        dest = (round((left + right) * size[0] / 2 - plate.width / 2),
-                round((top + bottom) * size[1] / 2 - plate.height / 2))
-        overlay.alpha_composite(plate, dest)
+        cx0 = (left + right) * width / 2
+        cy0 = (top + bottom) * height / 2
+        cx = cx0 + dx * width
+        cy = cy0 + dy * height
+        dest = (round(cx - plate.width / 2), round(cy - plate.height / 2))
+        _composite_clipped(overlay, plate, dest)
         layers[slot] = plate
+        if return_meta:
+            geom = (cx0 / width, cy0 / height, base_plate.width / width, base_plate.height / height)
+            meta.append((slot, plate, geom))
+    if return_meta:
+        return overlay, layers, meta
     return overlay, layers
 
 
@@ -948,9 +1066,83 @@ def config():
         "components": COMPONENTS,
         "max_product_images": MAX_PRODUCT_IMAGES,
         "max_style_note": MAX_STYLE_NOTE,
+        "translate_languages": {code: label for code, (label, _) in TRANSLATE_LANGS.items()},
+        "translate_ready": runninghub_scene.has_planner(),
         "providers": {"openai": _source() == "openai",
                       "runninghub": runninghub_scene.ready() and runninghub_scene.has_planner()},
     }
+
+
+@router.post("/api/sticker-studio/translate")
+def translate_copy(payload: dict):
+    target_lang = payload.get("target_lang")
+    texts = payload.get("texts")
+    force_zh = bool(payload.get("force"))
+    if not isinstance(target_lang, str) or target_lang not in TRANSLATE_LANGS:
+        raise HTTPException(400, "不支持的目标语言")
+    if not isinstance(texts, dict):
+        raise HTTPException(400, "文案格式无效")
+    clean_texts = {}
+    for key, value in texts.items():
+        if key not in FIELDS or not isinstance(value, str):
+            continue
+        limit = FIELDS[key][1]
+        if key in _SIDE_COPY_AREAS:
+            text = "\n".join(" ".join(line.split()) for line in value.splitlines()).strip()
+        else:
+            text = " ".join(value.split())
+        if text:
+            clean_texts[key] = text[:limit]
+    if not clean_texts or (target_lang == "zh" and not force_zh):
+        return {"target_lang": target_lang, "translations": clean_texts, "cached": True}
+    if not runninghub_scene.has_planner():
+        raise HTTPException(503, "请在服务端配置 DEEPSEEK_API_KEY 以启用自动翻译")
+    cache_key = (target_lang, tuple(sorted(clean_texts.items())))
+    with _TRANSLATE_LOCK:
+        cached = _TRANSLATE_CACHE.get(cache_key)
+        if cached is not None:
+            _TRANSLATE_CACHE.move_to_end(cache_key)
+            return {"target_lang": target_lang, "translations": dict(cached), "cached": True}
+    lang_label, lang_desc = TRANSLATE_LANGS[target_lang]
+    limits = {k: FIELDS[k][1] for k in clean_texts}
+    instruction = (
+        "你是资深跨境电商直播间视觉文案本地化专家。请将输入的直播贴片短文案准确、地道地翻译成目标语言，"
+        "用于直接排版在直播间主标题牌、副横幅、券牌、三格卖点卡和底栏上。\n"
+        "严格遵守：\n"
+        "1. 若某条文案已是目标语言，保持其自然表达并仅做必要润色；若为中文或其他语种，则准确译为目标语言；\n"
+        "2. 表达简短有力、符合目标市场直播电商日常促销口语，避免生硬机翻；\n"
+        "3. 严格保留每个字段原有的换行符（\\n）结构，以及阿拉伯数字、品牌英文名和折扣力度；\n"
+        "4. 每条译文尽量精炼紧凑，严格不超过给定字符上限；\n"
+        "5. 只返回一个扁平 JSON 对象，键名与输入 texts 完全一致，值为纯字符串，不要附加任何解释或引号外文本。"
+    )
+    prompt = (
+        f"目标语言：{lang_label}（{lang_desc}）。\n"
+        f"各字段最大字符数限制：{json.dumps(limits, ensure_ascii=False)}\n"
+        f"待翻译文案 JSON：{json.dumps(clean_texts, ensure_ascii=False)}"
+    )
+    try:
+        raw = live_materials._deepseek_json(prompt, instruction)
+    except Exception as error:
+        log.warning("DeepSeek translation failed (%s): %s", target_lang, error)
+        raise HTTPException(502, "DeepSeek 自动翻译失败，请稍后重试") from None
+    translations = {}
+    for key, src_text in clean_texts.items():
+        val = raw.get(key)
+        if not isinstance(val, str) or not val.strip():
+            translations[key] = src_text
+            continue
+        limit = FIELDS[key][1]
+        if key in _SIDE_COPY_AREAS:
+            cleaned = "\n".join(" ".join(line.split()) for line in val.splitlines()).strip()
+        else:
+            cleaned = " ".join(val.split())
+        translations[key] = cleaned[:limit]
+    with _TRANSLATE_LOCK:
+        _TRANSLATE_CACHE[cache_key] = dict(translations)
+        _TRANSLATE_CACHE.move_to_end(cache_key)
+        while len(_TRANSLATE_CACHE) > 400:
+            _TRANSLATE_CACHE.popitem(last=False)
+    return {"target_lang": target_lang, "translations": translations, "cached": False}
 
 
 def _cleanup_stale_uploads():
@@ -1418,21 +1610,41 @@ def status(job_id: str):
     return job
 
 
-@router.post("/api/sticker-studio/jobs/{job_id}/{style_id}/render")
-def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typography: str = "art"):
-    folder, style, direction = _load_kit(job_id, style_id)
-    if format not in ("preview", "overlay", "gradient", "zip"):
-        raise HTTPException(400, "未知的导出格式")
-    if typography not in ("art", "plain"):
-        raise HTTPException(400, "未知的文案样式")
+def _parse_layout_overrides(raw_layout):
+    if not isinstance(raw_layout, dict):
+        raise HTTPException(400, "组件位置排版格式无效")
+    parsed = {}
+    for slot, spec in raw_layout.items():
+        if slot not in _MOVABLE_SLOTS or not isinstance(spec, dict):
+            raise HTTPException(400, "组件位置参数无效")
+        try:
+            dx = float(spec.get("dx", 0.0))
+            dy = float(spec.get("dy", 0.0))
+            scale = float(spec.get("scale", 1.0))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "组件坐标或缩放值无效") from None
+        if not all(math.isfinite(v) for v in (dx, dy, scale)):
+            raise HTTPException(400, "组件坐标或缩放值无效")
+        parsed[slot] = {
+            "dx": max(-0.85, min(0.85, dx)),
+            "dy": max(-0.85, min(0.85, dy)),
+            "scale": max(0.35, min(2.2, scale)),
+        }
+    return parsed
+
+
+def _parse_render_payload(raw_payload):
+    copy = raw_payload
     copy_directions = {}
     component_sources = {}
-    render_fields = {"copy", "directions", "components"}
+    layout_overrides = {}
+    render_fields = {"copy", "directions", "components", "layout"}
     if copy.keys() & render_fields:
         if copy.keys() - render_fields:
             raise HTTPException(400, "未知的文案排版字段")
         copy_directions = copy.get("directions", {})
         component_sources = copy.get("components", {})
+        layout_overrides = copy.get("layout", {})
         copy = copy.get("copy", {})
     if not isinstance(copy, dict) or not isinstance(copy_directions, dict):
         raise HTTPException(400, "文案或排版设置格式无效")
@@ -1444,15 +1656,56 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
     for key, value in copy.items():
         if key not in FIELDS or not isinstance(value, str) or len(value) > FIELDS[key][1]:
             raise HTTPException(400, "文案格式或长度超出对应组件的限制")
-    copy = {
+    cleaned_copy = {
         key: "\n".join(" ".join(line.split()) for line in value.splitlines()).strip()
         if key in _SIDE_COPY_AREAS else " ".join(value.split())
         for key, value in copy.items()
     }
+    return cleaned_copy, copy_directions, component_sources, _parse_layout_overrides(layout_overrides)
+
+
+@router.post("/api/sticker-studio/jobs/{job_id}/{style_id}/layers")
+def render_layers(job_id: str, style_id: str, copy: dict, typography: str = "art"):
+    folder, style, direction = _load_kit(job_id, style_id)
+    if typography not in ("art", "plain"):
+        raise HTTPException(400, "未知的文案样式")
+    cleaned_copy, copy_directions, component_sources, _ = _parse_render_payload(copy)
+    overrides = _component_overrides(component_sources, (job_id, style_id), (folder, style, direction))
+    preview_size = (540, 960)
+    _, _, meta = _render(
+        folder, style, cleaned_copy, size=preview_size,
+        typography=typography, direction=direction,
+        copy_directions=copy_directions, component_overrides=overrides,
+        return_meta=True,
+    )
+    items = []
+    for slot, cutout, (cx, cy, w, h) in meta:
+        encoded = base64.b64encode(_png(cutout)).decode("ascii")
+        items.append({
+            "slot": slot,
+            "label": COMPONENTS.get(slot, slot),
+            "cx": round(cx, 5), "cy": round(cy, 5),
+            "w": round(w, 5), "h": round(h, 5),
+            "image": f"data:image/png;base64,{encoded}",
+        })
+    return {"width": preview_size[0], "height": preview_size[1], "layers": items}
+
+
+@router.post("/api/sticker-studio/jobs/{job_id}/{style_id}/render")
+def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typography: str = "art"):
+    folder, style, direction = _load_kit(job_id, style_id)
+    if format not in ("preview", "overlay", "gradient", "zip"):
+        raise HTTPException(400, "未知的导出格式")
+    if typography not in ("art", "plain"):
+        raise HTTPException(400, "未知的文案样式")
+    cleaned_copy, copy_directions, component_sources, layout_overrides = _parse_render_payload(copy)
     overrides = _component_overrides(component_sources, (job_id, style_id), (folder, style, direction))
     base_kit = (folder, style, direction)
-    overlay, layers = _render(folder, style, copy, typography=typography, direction=direction,
-                              copy_directions=copy_directions, component_overrides=overrides)
+    overlay, layers = _render(
+        folder, style, cleaned_copy, typography=typography, direction=direction,
+        copy_directions=copy_directions, component_overrides=overrides,
+        layout_overrides=layout_overrides,
+    )
     if format == "preview":
         overlay.thumbnail((540, 960), Image.Resampling.LANCZOS)
         return Response(_png(overlay), media_type="image/png", headers={"Cache-Control": "no-store"})

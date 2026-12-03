@@ -178,10 +178,13 @@ def with_failover(fn, *, queue_wait=0, sleep_seconds=10):
     if not all_keys():
         raise RuntimeError("请先在服务端配置 RH_API_KEY。")
     deadline = time.monotonic() + max(0, queue_wait)
+    hard_failed = set()
     while True:
-        keys = candidate_keys()
+        keys = [k for k in candidate_keys() if k not in hard_failed]
+        if not keys:
+            keys = candidate_keys()
         last_error = None
-        any_queue_error = False
+        queue_error = None
         for key in keys:
             try:
                 result = fn(key)
@@ -190,15 +193,17 @@ def with_failover(fn, *, queue_wait=0, sleep_seconds=10):
                     mark_key_unavailable(key, error)
                     last_error = error
                     if _is_queue_or_rate_error(error):
-                        any_queue_error = True
+                        queue_error = error
+                    else:
+                        hard_failed.add(key)
                     continue
                 raise
             mark_key_healthy(key)
             return result
-        if any_queue_error and time.monotonic() < deadline:
+        if queue_error is not None and time.monotonic() < deadline:
             time.sleep(min(sleep_seconds, max(1.0, deadline - time.monotonic())))
             continue
-        raise last_error
+        raise queue_error or last_error
 
 UNET = "minimax_h3_image_pruned_int8_convrot.safetensors"
 CLIP = "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
