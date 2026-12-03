@@ -68,6 +68,86 @@ TRANSLATE_LANGS = {
     "ru": ("俄语 · Русский", "concise, punchy Russian for e-commerce livestream graphics"),
 }
 _MOVABLE_SLOTS = ("scene_fg", "headline", "subhead", "coupon", "cards", "footer")
+DEFAULT_FOREGROUND_LAYOUT = "auto"
+FOREGROUND_MODES = {
+    "hanging": {
+        "label": "自然悬挂展示",
+        "option_label": "自然悬挂展示（布艺/服饰/挂件）",
+        "render_kind": "foreground_square",
+        "allow_bottom_touch": False,
+        "tall_box": True,
+        "default_count": 3,
+        "rule": (
+            "使用极简细金属挂杆、原木横杆或简约台式/落地挂架自然垂挂展示商品，适合抹布、毛巾、围裙、衣物、包包、厨具挂件等软质或带挂环商品。"
+            "【织物物理质感硬性要求】布料/毛巾/织物必须受重力自然下垂、呈现真实的柔软褶皱、圆润折边与自然垂感，轻盈舒展地搭在横杆或挂钩上；"
+            "绝对禁止把软布硬折成三角形纸板、硬挺立牌或像塑料块一样直立在桌面上，严禁使用厚重木箱或桌面展台。"
+        ),
+    },
+    "floor_ground": {
+        "label": "落地直立展示",
+        "option_label": "落地直立展示（大件/家电/整箱）",
+        "render_kind": "foreground_ground",
+        "allow_bottom_touch": True,
+        "tall_box": True,
+        "default_count": 1,
+        "rule": (
+            "直接落地直立展示，适合大号物品（家电、风扇、吸尘器、行李箱、椅子、收纳柜、大桶装或整箱商品等）。"
+            "【严禁上桌】绝不使用任何桌子、矮展台、礼盒台面或阶梯台，商品按真实比例直接稳立在极简柔和的接触阴影或极薄圆弧地垫上，"
+            "以单件主推为主（不把大件缩小复制成三件玩具）。"
+        ),
+    },
+    "basket_drape": {
+        "label": "篮筐/托盘软陈列",
+        "option_label": "篮筐/托盘软陈列（毛巾/零食/生鲜）",
+        "render_kind": "foreground",
+        "allow_bottom_touch": True,
+        "tall_box": False,
+        "default_count": 3,
+        "rule": (
+            "使用浅藤编篮、磨砂陶瓷浅托盘或极简浅口收纳筐进行柔和陈列，适合抹布/毛巾卷、棉柔巾、零食散装、水果生鲜、母婴日用品。"
+            "布艺或软质商品应柔软卷起、蓬松叠放或有一角自然柔和垂出篮沿，展现真实松软触感与自然折痕；"
+            "严禁把软质商品硬折成僵硬几何三角或生硬立牌。"
+        ),
+    },
+    "floating_clean": {
+        "label": "纯商品无展台",
+        "option_label": "纯商品无展台（自由百搭）",
+        "render_kind": "foreground_square",
+        "allow_bottom_touch": False,
+        "tall_box": True,
+        "default_count": 2,
+        "rule": (
+            "纯商品主体高清组合展示，严禁绘制任何桌子、展台、木块、挂架、篮筐或底座道具。"
+            "只按商品真实物理形态与体量自然错落组合（软质商品保持自然平叠或轻盈卷叠，大件保留单件完整立体感，小件可 2~3 件错落），"
+            "边缘干净清晰、仅保留商品之间轻微接触阴影，方便自由拖放叠加到任意背景中。"
+        ),
+    },
+    "tiered": {
+        "label": "阶梯错层展台",
+        "option_label": "阶梯错层展台（瓶罐/礼盒/小件）",
+        "render_kind": "foreground",
+        "allow_bottom_touch": True,
+        "tall_box": False,
+        "default_count": 3,
+        "rule": (
+            "精致圆润的低矮 3D 阶梯错层展台，适合护肤品瓶罐、彩妆、数码 3C、礼盒、小瓶装饮品等中小型硬质商品。"
+            "主商品居中靠前放在宽主台面，后方商品错落放在略高台阶上，台面与台身材质轻盈高级、与主题配色协调。"
+        ),
+    },
+    "fan": {
+        "label": "扇形台面展台",
+        "option_label": "扇形台面展台（多色小件）",
+        "render_kind": "foreground",
+        "allow_bottom_touch": True,
+        "tall_box": False,
+        "default_count": 3,
+        "rule": (
+            "低矮宽幅的浅弧形椭圆展示台，适合扁平盒装、口红、饮料罐或多色同款中小型商品。"
+            "主商品居中略靠前正对镜头，左右商品沿浅弧对称展开形成层次。"
+        ),
+    },
+}
+_VALID_DISPLAY_LAYOUTS = (DEFAULT_FOREGROUND_LAYOUT, *FOREGROUND_MODES, openai_scene.MIXED_DISPLAY_LAYOUT)
 
 
 def register_scene_delete_hook(callback):
@@ -130,7 +210,7 @@ COMPONENTS = {
     "subhead": "副横幅",
     "coupon": "左侧贴片",
     "cards": "右侧三格卡",
-    "scene_fg": "底部商品展台",
+    "scene_fg": "商品前景",
     "footer": "底栏",
 }
 _SCENE_COMPONENT_SLOTS = ("scene_bg", "headline", "subhead", "scene_fg", "coupon", "cards")
@@ -242,6 +322,12 @@ def _normalize_style(raw):
     fg_prompt = raw.get("foreground_prompt")
     if isinstance(fg_prompt, str) and fg_prompt.strip():
         style["foreground_prompt"] = fg_prompt.strip()[:420]
+    fg_mode = raw.get("foreground_mode")
+    if isinstance(fg_mode, str) and fg_mode.strip() in FOREGROUND_MODES:
+        style["foreground_mode"] = fg_mode.strip()
+    fg_count = raw.get("foreground_count")
+    if isinstance(fg_count, (int, float)) and not isinstance(fg_count, bool):
+        style["foreground_count"] = max(1, min(3, int(round(fg_count))))
     style.update(title=style["ink"], outline=_tint(style["swatch"], .86))
     return style
 
@@ -299,17 +385,14 @@ def _plan_styles(directions, provider, *, style_note=""):
 def _plan_product_styles(
     product_images, directions, provider, *, style_note="",
     include_backdrop=False, include_foreground=False,
-    display_layout=openai_scene.DEFAULT_DISPLAY_LAYOUT,
+    display_layout=DEFAULT_FOREGROUND_LAYOUT,
 ):
     count = len(directions)
     count_label = "一套" if count == 1 else f"{count}套"
     mixed = len(product_images) > 1
-    layout_key = openai_scene.MIXED_DISPLAY_LAYOUT if mixed else (
-        display_layout if display_layout in openai_scene.DISPLAY_LAYOUTS else openai_scene.DEFAULT_DISPLAY_LAYOUT
-    )
-    layout_label, layout_rule = openai_scene.DISPLAY_LAYOUTS[layout_key]
+    locked_mode = display_layout if display_layout in FOREGROUND_MODES else None
     prompt = (
-        f"请仔细观察上传的 {len(product_images)} 张商品参考图，识别商品品类、包装主副色、材质肌理与品牌气质，"
+        f"请仔细观察上传的 {len(product_images)} 张商品参考图，识别商品品类、材质软硬度、真实体量尺寸、包装主副色与品牌气质，"
         f"并按顺序为以下 {count} 个方向设计贴片套装：" + "、".join(directions) + "。"
     )
     if style_note:
@@ -322,15 +405,27 @@ def _plan_product_styles(
     )
     foreground_instruction = ""
     if include_foreground:
-        if mixed:
+        mode_guide = "；".join(f"{key}（{spec['option_label']}）" for key, spec in FOREGROUND_MODES.items())
+        multi_note = (
+            "同时按参考图顺序逐一识别每张商品并填写 products，前景方案必须覆盖全部参考商品、不混用品牌与外观。"
+            if mixed else ""
+        )
+        if locked_mode:
+            spec = FOREGROUND_MODES[locked_mode]
             foreground_instruction = (
-                f"同时按参考图顺序逐一识别每张商品并填写 products，为每套设计覆盖全部参考商品的底部矮宽 3D 透明展台方案（foreground_prompt），"
-                f"展台材质和配色与同套贴片/底板协调，不混用品牌与外观；陈列方式为{layout_label}：{layout_rule}"
+                f"{multi_note}同时为每套设计透明商品前景方案（foreground_prompt），"
+                f"用户已指定陈列形态 foreground_mode 必须填 \"{locked_mode}\"（{spec['label']}），"
+                f"并按商品真实体量填写合理展示件数 foreground_count（1~3的整数）。{spec['rule']}"
             )
         else:
             foreground_instruction = (
-                f"同时为每套设计底部矮宽圆角 3D 透明商品展台方案（foreground_prompt），陈列三件照片中的同款商品，"
-                f"展台材质和配色与同套贴片/底板呼应；本次陈列方式为{layout_label}：{layout_rule}"
+                f"{multi_note}同时为每套设计最符合该商品物理属性的透明商品前景方案（foreground_mode、foreground_count、foreground_prompt）："
+                f"必须先判断商品材质软硬和真实尺寸，从以下 6 种陈列形态中为该商品选择最真实自然的一种填入 foreground_mode：{mode_guide}。"
+                "【核心物理原则】1) 抹布、毛巾、围裙、衣物、布艺等软质商品严禁硬折成三角或僵硬立在桌面上，应优先选 hanging（自然垂挂在挂杆/挂架上，呈现真实柔软褶皱与垂坠感）或 basket_drape（柔软卷叠/轻搭在收纳篮或浅盘里）；"
+                "2) 大号物品（家电、风扇、吸尘器、行李箱、椅柜、大桶/整箱装等）严禁缩小摆上桌子，必须选 floor_ground（落地直立，foreground_count 填 1）或 floating_clean；"
+                "3) 瓶罐、护肤品、礼盒、小零食盒等中小型硬质商品可选 tiered、fan、basket_drape 或 floating_clean；"
+                "4) 生成多套时，每套都必须符合该商品的合理物理形态（可在合理形态间做材质与氛围区分，切忌为了凑花样把软布或大件塞回硬桌面展台）。"
+                "按商品体量填写合理件数 foreground_count（大件填 1，中小件或套装填 2~3）。"
             )
     instructions = (
         f"你为电商直播设计{count_label}与上传商品高度匹配的、可复用无字贴片底板。"
@@ -352,9 +447,18 @@ def _plan_product_styles(
             "description": "该套风格对应的 9:16 3D 亮面海报抽象舞台背景的主题、配色、贴边装饰与光感，不写文案、不画商品和人物",
         }
     if include_foreground:
+        item_fields["foreground_mode"] = {
+            "type": "string",
+            "enum": list(FOREGROUND_MODES),
+            "description": "最契合该商品物理属性的前景陈列原型键值",
+        }
+        item_fields["foreground_count"] = {
+            "type": "integer",
+            "description": "合理展示件数（1至3，大件商品填1，中小件或套装填2或3）",
+        }
         item_fields["foreground_prompt"] = {
             "type": "string",
-            "description": "该套风格对应的底部矮宽 3D 透明商品展台的材质、配色与商品陈列描述，不写文案",
+            "description": "透明商品前景的摆放/垂挂姿势、材质物理质感、配套道具（若有）与配色描述，不写文案",
         }
     fields = {
         "product_name": {"type": "string", "description": "简短中文商品名称（2-10字）"},
@@ -369,14 +473,19 @@ def _plan_product_styles(
     first_raw, first_mime = product_images[0]
     additional = tuple(product_images[1:])
     if provider == "runninghub":
-        bg_sample = ',"background_prompt":"香槟暖金与奶白高亮渐变抽象舞台，左右边缘飘浮半透明琥珀光带、细密水珠和柔光星芒"' if include_backdrop else ""
-        fg_sample = ',"foreground_prompt":"浅香槟暖金圆角阶梯展台，高光柔和，展台陈列三瓶面部精华液"' if include_foreground else ""
+        bg_sample = ',"background_prompt":"浅青薄荷与奶白高亮渐变抽象舞台，左右边缘飘浮半透明水波光带、清透泡泡和星芒"' if include_backdrop else ""
+        sample_mode = locked_mode or "hanging"
+        fg_sample = (
+            f',"foreground_mode":"{sample_mode}","foreground_count":3,'
+            '"foreground_prompt":"极简浅木与香槟金属细横杆挂架，三块多色柔软抹布自然垂挂在横杆上，呈现松软褶皱与自然重力垂坠感"'
+            if include_foreground else ""
+        )
         prod_sample = ',"products":[{"name":"商品1","appearance":"包装颜色与造型"}]' if (include_foreground and mixed) else ""
         example = (
-            f'\n只返回扁平 JSON。styles 数组必须严格包含 {count} 套实际设计，字段值必须是字符串。'
-            f'格式示例：{{"product_name":"面部精华液","product_summary":"暖金玻璃瓶与透亮柔光质感"{prod_sample},'
-            '"styles":[{"name":"晶透暖金","prompt":"浅香槟玻璃边框配细金描边与微光水珠装饰",'
-            f'"font":"Serif","swatch":"#F0D9B5","accent":"#E4C29B","ink":"#5E3B1F"{bg_sample}{fg_sample}}}]}}'
+            f'\n只返回扁平 JSON。styles 数组必须严格包含 {count} 套实际设计，字段值必须是字符串（foreground_count 为整数）。'
+            f'格式示例：{{"product_name":"鱼鳞抹布","product_summary":"多色柔和网眼织物，轻盈柔软"{prod_sample},'
+            '"styles":[{"name":"柔织清新","prompt":"浅米白柔光边框配细浅青描边与水珠叶脉装饰",'
+            f'"font":"Sans","swatch":"#CDEAE3","accent":"#F2DFC9","ink":"#2E524B"{bg_sample}{fg_sample}}}]}}'
         )
         result = runninghub_scene.plan_image(
             first_raw, first_mime, instructions=instructions, prompt=prompt + example,
@@ -406,6 +515,10 @@ def _plan_product_styles(
     for idx, raw in enumerate(plan[:count], 1):
         try:
             style = _normalize_style(raw)
+            if locked_mode:
+                style["foreground_mode"] = locked_mode
+            elif include_foreground and style.get("foreground_mode") not in FOREGROUND_MODES:
+                style["foreground_mode"] = "floating_clean"
             if style["name"] in names:
                 style["name"] = f"{style['name'][:20]}·{idx}"
             names.add(style["name"])
@@ -503,33 +616,65 @@ def _generate_backdrop(prompt, style, provider, *, diagnostic_path=None):
     return ImageOps.fit(image.convert("RGB"), SIZE, Image.Resampling.LANCZOS), full_prompt
 
 
+def _place_foreground_image(source, size, *, tall_box=False):
+    width, height = size
+    alpha = source.getchannel("A")
+    if alpha.getextrema()[1] <= 24 or alpha.histogram()[0] < source.width * source.height * 0.05:
+        raise openai_scene.OpenAISceneError("生成的前景缺少可用的透明区域或商品主体。")
+    bounds = alpha.point(lambda value: 255 if value > 8 else 0).getbbox()
+    max_w = round(width * (0.90 if tall_box else 0.92))
+    max_h = round(height * (0.34 if tall_box else 0.255))
+    subject = ImageOps.contain(source.crop(bounds), (max_w, max_h), Image.Resampling.LANCZOS)
+    foreground = Image.new("RGBA", size)
+    left = (width - subject.width) // 2
+    bottom_y = round(height * (0.955 if tall_box else 0.963))
+    foreground.alpha_composite(subject, dest=(left, max(0, bottom_y - subject.height)))
+    return foreground
+
+
 def _generate_foreground(
     prompt, style, product_images, reference_bg, provider, *,
-    display_layout=openai_scene.DEFAULT_DISPLAY_LAYOUT, products=(), diagnostic_path=None,
+    display_layout=DEFAULT_FOREGROUND_LAYOUT, products=(), diagnostic_path=None,
 ):
     count = len(product_images)
     mixed = count > 1
-    layout_key = openai_scene.MIXED_DISPLAY_LAYOUT if mixed else (
-        display_layout if display_layout in openai_scene.DISPLAY_LAYOUTS else openai_scene.DEFAULT_DISPLAY_LAYOUT
-    )
-    layout_label, layout_rule = openai_scene.DISPLAY_LAYOUTS[layout_key]
+    fg_mode = style.get("foreground_mode")
+    if fg_mode not in FOREGROUND_MODES:
+        fg_mode = display_layout if display_layout in FOREGROUND_MODES else "floating_clean"
+    spec = FOREGROUND_MODES[fg_mode]
+    display_count = style.get("foreground_count") or spec["default_count"]
     if mixed:
         ref_lines = "\n".join(
             f"- 参考图 {index}：{item['name']}，{item['appearance']}"
             for index, item in enumerate(products, 1)
         ) if products else f"- 共 {count} 张商品参考图，请完整保留每件商品的外观与品牌标识。"
         fg_refs = (
-            f"第 1 到第 {count} 张输入图分别是 {count} 种商品，最后一张图只用于匹配背景配色和光感。"
-            "展台上每种商品都至少出现一件，分别按对应原图还原颜色、包装、轮廓和可见标识。"
+            f"第 1 到第 {count} 张输入图分别是 {count} 种商品，最后一张图只用于匹配整体配色和主光方向。"
+            "每种参考商品都至少出现一件，分别按对应原图忠实还原颜色、材质纹理、包装、轮廓和可见标识。"
             "保持各商品可辨认，禁止遗漏、合并或把一件商品的包装、品牌和图案移到另一件上。"
             f"\n商品与参考图的对应关系如下\n{ref_lines}"
         )
     else:
-        fg_refs = openai_scene._SINGLE_FOREGROUND_RULES
+        count_phrase = (
+            "只展示 1 件核心主商品（若原图本身是组合套装，则按完整一套自然呈现），严禁强行复制出多件迷你副本。"
+            if display_count == 1
+            else f"自然展示约 {display_count} 件参考图中的同款商品（若原图本身含多色/组合装，则自然呈现对应配色组合），主次分明、避免互相遮挡关键轮廓。"
+        )
+        fg_refs = (
+            "第 1 张输入图是商品外观参考，忠实保留原图的材质肌理、颜色、比例、花纹和可见标识。"
+            "第 2 张图仅用于匹配整体配色和主光方向，严禁复制背景图中的图案或装饰。"
+            f"{count_phrase}"
+        )
+    common_rules = (
+        "正面平视微俯商业产品精修视角，光影自然立体、真实还原商品材质触感与重量感。"
+        "整组主体边缘完整清晰，所有物体之外为真正的透明区域（alpha=0）。"
+        "背景图里的标题、装饰或色块不进入前景，商品外无额外文案、无水印、无人物、无手部、无实色底、无棋盘格。"
+    )
     full_prompt = (
-        f"{prompt.strip()}\n{fg_refs}\n{openai_scene._FOREGROUND_RULES}\n"
-        f"本次陈列方式为{layout_label}。{layout_rule}\n"
-        f"展台主色呼应 {style['swatch']} 与 {style['accent']}，明亮干净。"
+        f"{prompt.strip()}\n"
+        f"陈列方式：{spec['label']}。{spec['rule']}\n"
+        f"{fg_refs}\n{common_rules}\n"
+        f"整体色调与光感呼应 {style['swatch']} 和 {style['accent']}，干净通透。"
     )
     ref_copy = reference_bg.convert("RGB")
     ref_copy.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
@@ -540,7 +685,9 @@ def _generate_foreground(
         generated = runninghub_scene.render(
             full_prompt, SIZE, references=[*product_images, bg_ref],
             cutout=True, palette=(style["swatch"], style["accent"]),
-            diagnostic_path=diagnostic_path, kind="foreground",
+            diagnostic_path=diagnostic_path,
+            kind=spec["render_kind"],
+            allow_bottom_touch=spec["allow_bottom_touch"],
         )
     else:
         extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
@@ -558,8 +705,8 @@ def _generate_foreground(
             "prompt": full_prompt,
         }, files=files)
         generated = openai_scene._generated_image(response)
-    placed = openai_scene._place_foreground(generated, SIZE)
-    return placed, full_prompt
+    placed = _place_foreground_image(generated, SIZE, tall_box=spec["tall_box"])
+    return placed, full_prompt, fg_mode
 
 
 def _type_treatment(style, direction):
@@ -657,20 +804,22 @@ def _layout_params(layout_overrides, slot):
 
 
 def _fg_layer_image(folder, style, size, *, has_footer=False, transform=(0.0, 0.0, 1.0)):
-    """Load and place a transparent product booth foreground cleanly above footer when present."""
+    """Load and place a transparent product foreground cleanly above footer when present."""
     with Image.open(_fg_file(folder, style)) as source:
         rgba = source.convert("RGBA")
     bounds = rgba.getchannel("A").getbbox()
     cutout = rgba.crop(bounds) if bounds else rgba
     width, height = size
+    fg_mode = style.get("foreground_mode")
+    tall_box = bool(FOREGROUND_MODES.get(fg_mode, {}).get("tall_box"))
     if has_footer:
-        max_w = round(width * 0.88)
-        max_h = round(height * 0.225)
+        max_w = round(width * (0.86 if tall_box else 0.88))
+        max_h = round(height * (0.29 if tall_box else 0.225))
         bottom_y = round(height * 0.868)
     else:
-        max_w = round(width * 0.92)
-        max_h = round(height * 0.255)
-        bottom_y = round(height * 0.963)
+        max_w = round(width * (0.90 if tall_box else 0.92))
+        max_h = round(height * (0.34 if tall_box else 0.255))
+        bottom_y = round(height * (0.955 if tall_box else 0.963))
     base_placed = ImageOps.contain(cutout, (max_w, max_h), Image.Resampling.LANCZOS)
     cx0 = width / 2
     cy0 = max(0, bottom_y - base_placed.height) + base_placed.height / 2
@@ -889,7 +1038,7 @@ def _run(folder, job):
     mode = job.get("mode") or "random"
     include_backdrop = bool(job.get("include_backdrop")) and mode == "product"
     include_foreground = bool(job.get("include_foreground")) and mode == "product"
-    display_layout = job.get("display_layout") or openai_scene.DEFAULT_DISPLAY_LAYOUT
+    display_layout = job.get("display_layout") or DEFAULT_FOREGROUND_LAYOUT
     style_note = (job.get("style_note") or "").strip()
     guide_indices = job.get("guide_indices") or list(range(len(job["kits"])))
     product_images = []
@@ -989,16 +1138,17 @@ def _run(folder, job):
                     )
                 if include_foreground and product_images:
                     fg_desc = style.get("foreground_prompt") or (
-                        f"{job.get('product_name') or '商品'}专属圆润亮面 3D 展台，与{style['name']}主题协调"
+                        f"{job.get('product_name') or '商品'}自然商品前景展示，与{style['name']}主题协调"
                     )
                     ref_bg = backdrop_image if backdrop_image is not None else _gradient(style, SIZE)
                     fg_diag = (folder / "diagnostics" / style_id / "foreground.png") if source == "runninghub" else None
-                    foreground_image, foreground_prompt_text = _generate_foreground(
+                    foreground_image, foreground_prompt_text, resolved_fg_mode = _generate_foreground(
                         fg_desc, style, product_images, ref_bg, source,
                         display_layout=display_layout,
                         products=job.get("products") or (),
                         diagnostic_path=fg_diag,
                     )
+                    style["foreground_mode"] = resolved_fg_mode
             else:
                 with Image.open(EXAMPLES / f"{style_id}.webp") as example:
                     sheet = example.convert("RGBA")
@@ -1031,6 +1181,10 @@ def _run(folder, job):
             if foreground_image is not None:
                 done_update["foreground_url"] = f"/out/sticker-studio/{job['id']}/{style_id}/foreground.png"
                 done_update["has_foreground"] = True
+                fg_mode = style.get("foreground_mode") or ""
+                if fg_mode in FOREGROUND_MODES:
+                    done_update["foreground_mode"] = fg_mode
+                    done_update["foreground_mode_label"] = FOREGROUND_MODES[fg_mode]["label"]
             kit.update(done_update)
         except openai_scene.OpenAISceneError as error:
             kit.update(status="error", error=str(error))
@@ -1043,7 +1197,7 @@ def _run(folder, job):
 
 
 def _source():
-    return "openai" if os.environ.get("OPENAI_API_KEY", "").strip() else "example"
+    return "runninghub"
 
 
 def _job_folder(job_id):
@@ -1062,14 +1216,17 @@ def page():
 @router.get("/api/sticker-studio/config")
 def config():
     return {
-        "source": _source(), "fields": FIELDS, "side_copy_fields": list(_SIDE_COPY_AREAS),
+        "source": "runninghub", "fields": FIELDS, "side_copy_fields": list(_SIDE_COPY_AREAS),
         "components": COMPONENTS,
         "max_product_images": MAX_PRODUCT_IMAGES,
         "max_style_note": MAX_STYLE_NOTE,
+        "foreground_modes": {
+            "auto": "AI 智能匹配（推荐）",
+            **{code: spec["option_label"] for code, spec in FOREGROUND_MODES.items()},
+        },
         "translate_languages": {code: label for code, (label, _) in TRANSLATE_LANGS.items()},
         "translate_ready": runninghub_scene.has_planner(),
-        "providers": {"openai": _source() == "openai",
-                      "runninghub": runninghub_scene.ready() and runninghub_scene.has_planner()},
+        "providers": {"runninghub": runninghub_scene.ready() and runninghub_scene.has_planner()},
     }
 
 
@@ -1363,6 +1520,8 @@ def _library_kits(folder, job):
             continue
         has_ai_backdrop = (directory / "backdrop.png").is_file()
         has_foreground = (directory / "foreground.png").is_file()
+        fg_mode = style.get("foreground_mode") or ""
+        fg_mode_label = FOREGROUND_MODES[fg_mode]["label"] if fg_mode in FOREGROUND_MODES else ""
         yield {
             "id": style_id, "batch_id": folder.name, "name": kit["name"],
             "source": job["source"], "mode": mode,
@@ -1370,6 +1529,8 @@ def _library_kits(folder, job):
             "product_thumb": product_thumb,
             "style_note": job.get("style_note") or "",
             "display_layout": job.get("display_layout") or "",
+            "foreground_mode": fg_mode,
+            "foreground_mode_label": fg_mode_label,
             "created": job.get("created"), "status": "done",
             "swatch": style["swatch"], "gradient": _gradient_colors(style),
             "preview": f"/out/sticker-studio/{folder.name}/{style_id}/preview.png",
@@ -1432,21 +1593,21 @@ def _scene_library_kits():
 
 @router.get("/api/sticker-studio/library")
 def library():
-    builtins = _install_builtins()
     generated = []
-    for metadata in OUTPUT.glob("*/job.json"):
-        folder = metadata.parent
-        if not re.fullmatch(r"[0-9a-f]{32}", folder.name):
-            continue
-        try:
-            job = _load_job(folder)
-            if job.get("source") in ("openai", "runninghub"):
-                generated.extend(_library_kits(folder, job))
-        except (HTTPException, OSError, ValueError, KeyError, TypeError):
-            log.warning("Skipped unreadable sticker library batch %s", folder.name)
+    if OUTPUT.is_dir():
+        for metadata in OUTPUT.glob("*/job.json"):
+            folder = metadata.parent
+            if not re.fullmatch(r"[0-9a-f]{32}", folder.name):
+                continue
+            try:
+                job = _load_job(folder)
+                if job.get("source") in ("openai", "runninghub"):
+                    generated.extend(_library_kits(folder, job))
+            except (HTTPException, OSError, ValueError, KeyError, TypeError):
+                log.warning("Skipped unreadable sticker library batch %s", folder.name)
     generated.sort(key=lambda kit: kit["created"] or 0, reverse=True)
     return {
-        "kits": generated + list(_library_kits(builtins, _load_job(builtins))),
+        "kits": generated,
         "scenes": _scene_library_kits(),
     }
 
@@ -1521,22 +1682,17 @@ def start(
     style_note: str | None = None,
     include_backdrop: bool = True,
     include_foreground: bool = True,
-    display_layout: str = openai_scene.DEFAULT_DISPLAY_LAYOUT,
+    display_layout: str = DEFAULT_FOREGROUND_LAYOUT,
 ):
-    source = provider or _source()
-    if source not in ("example", "openai", "runninghub"):
-        raise HTTPException(400, "生图方式无效")
+    source = provider or "runninghub"
+    if source != "runninghub":
+        raise HTTPException(400, "当前仅支持 RunningHub + DeepSeek")
     if count not in (1, 3):
         raise HTTPException(400, "单次生成数量仅支持 1 套或 3 套")
-    if display_layout not in ("tiered", "fan", openai_scene.MIXED_DISPLAY_LAYOUT):
+    if display_layout not in _VALID_DISPLAY_LAYOUTS:
         raise HTTPException(400, "商品陈列方式无效")
-    if source == "openai" and _source() != "openai":
-        raise HTTPException(503, "请在服务端配置 OPENAI_API_KEY")
-    if source == "runninghub" and not (runninghub_scene.ready() and runninghub_scene.has_planner()):
+    if not (runninghub_scene.ready() and runninghub_scene.has_planner()):
         raise HTTPException(503, "请在服务端配置 RH_API_KEY 和 DEEPSEEK_API_KEY")
-    if source == "example":
-        _install_builtins()
-        return {"id": BUILTIN_BATCH}
     clean_note = (style_note or "").strip()[:MAX_STYLE_NOTE]
     upload_refs = []
     if product_upload_id:
@@ -1552,10 +1708,7 @@ def start(
     mode = "product" if upload_refs else "random"
     use_backdrop = bool(include_backdrop) and mode == "product"
     use_foreground = bool(include_foreground) and mode == "product"
-    effective_layout = (
-        openai_scene.MIXED_DISPLAY_LAYOUT if len(upload_refs) > 1
-        else (display_layout if display_layout in ("tiered", "fan") else openai_scene.DEFAULT_DISPLAY_LAYOUT)
-    )
+    effective_layout = DEFAULT_FOREGROUND_LAYOUT if display_layout == openai_scene.MIXED_DISPLAY_LAYOUT else display_layout
     if mode == "product":
         ref_dir = folder / "product_refs"
         ref_dir.mkdir()
@@ -1605,6 +1758,10 @@ def status(job_id: str):
             if (folder / kit["id"] / "foreground.png").is_file():
                 kit["foreground_url"] = f"/out/sticker-studio/{job_id}/{kit['id']}/foreground.png"
                 kit["has_foreground"] = True
+                fg_mode = (style or {}).get("foreground_mode") or ""
+                if fg_mode in FOREGROUND_MODES:
+                    kit["foreground_mode"] = fg_mode
+                    kit["foreground_mode_label"] = FOREGROUND_MODES[fg_mode]["label"]
     if job["status"] == "running" and time.time() - (folder / "job.json").stat().st_mtime > 16 * 60:
         job["status"] = "interrupted"
     return job

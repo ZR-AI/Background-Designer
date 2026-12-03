@@ -330,8 +330,9 @@ def _chroma_prompt(prompt, color, *, kind=None):
     return (
         f"【色幕抠图硬性要求】画布主体以外的全部背景必须为完全平整、单一均匀的纯色幕 {color}，"
         "一路铺满画布四边和四个角落，无渐变、无暗角、无舞台地面、无投影落到色幕上、无棋盘格。"
-        "最后一张背景参考图仅用于匹配展台与商品的配色、圆润造型和主光方向，严禁把参考图的渐变背景、标题或边缘装饰画进本图。"
-        f"整组展台与商品完整居中偏下，四周留出充足的 {color} 纯色边距，不顶到画布左右边缘；商品与展台表面保持原本配色，不受 {color} 反光污染。\n"
+        "最后一张背景参考图仅用于匹配整体配色、材质光感和主光方向，严禁把参考图的渐变背景、标题或边缘装饰画进本图。"
+        f"整组商品主体（及提示词明确要求的配套陈列道具；若要求无展台/无道具则只画商品本体）完整居中，"
+        f"四周留出充足的 {color} 纯色边距，不顶到画布左右边缘；表面保持原本配色，不受 {color} 反光污染。\n"
         + cleaned
     )
 
@@ -354,9 +355,17 @@ def _quad_sticker_guide(size, color):
         return buffer.getvalue(), "image/png"
 
 
-def render(prompt, size, *, references=(), cutout=False, palette=(), diagnostic_path=None, kind=None, retries=1):
+def render(
+    prompt, size, *, references=(), cutout=False, palette=(),
+    diagnostic_path=None, kind=None, retries=1, allow_bottom_touch=None,
+):
     color = _screen(references, palette) if cutout else None
-    render_size = (1536, 1024) if (cutout and kind == "foreground" and size[1] > size[0]) else size
+    if cutout and kind == "foreground" and size[1] > size[0]:
+        render_size = (1536, 1024)
+    elif cutout and kind in ("foreground_square", "foreground_ground"):
+        render_size = (1280, 1280)
+    else:
+        render_size = size
     render_refs = list(references)
     if color and kind == "stickers":
         render_refs = [_quad_sticker_guide(render_size, color), *render_refs]
@@ -366,6 +375,7 @@ def render(prompt, size, *, references=(), cutout=False, palette=(), diagnostic_
         diag.parent.mkdir(parents=True, exist_ok=True)
         diag.with_name(f"{diag.stem}_prompt.txt").write_text(final_prompt, encoding="utf-8")
     attempts = (1 + max(0, int(retries))) if color else 1
+    bottom_touch = (kind in ("foreground", "foreground_ground")) if allow_bottom_touch is None else bool(allow_bottom_touch)
     last_error = None
     for attempt in range(1, attempts + 1):
         attempt_diag = None
@@ -376,7 +386,7 @@ def render(prompt, size, *, references=(), cutout=False, palette=(), diagnostic_
         if not color:
             return image
         try:
-            return _transparent(image, color, allow_bottom_touch=(kind == "foreground"))
+            return _transparent(image, color, allow_bottom_touch=bottom_touch)
         except OpenAISceneError as error:
             last_error = error
     raise last_error
