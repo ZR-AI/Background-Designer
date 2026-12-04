@@ -4,9 +4,11 @@ import base64
 from io import BytesIO
 import json
 from math import gcd
+import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 from tempfile import TemporaryDirectory
 
 import cv2
@@ -30,6 +32,66 @@ _SCREENS = ("#00FF00", "#FF00FF", "#0000FF")
 
 def ready():
     return bool(rh_h3.all_keys())
+
+
+def birefnet_ready():
+    """Return True when local GPU/CPU BiRefNet matting is configured and present on disk."""
+    py = os.environ.get("BREFNET_PY", "").strip()
+    weight = os.environ.get("BREFNET_WEIGHT", "").strip()
+    mod = os.environ.get("BREFNET_MODULE", "").strip()
+    return bool(py and weight and mod and Path(py).is_file() and Path(weight).is_file() and Path(mod).is_dir())
+
+
+def _neutral_backdrop(references):
+    """Choose pure white (#FFFFFF) or soft light gray (#E2E6EC) for studio BiRefNet matting."""
+    # Exclude the trailing style-backdrop reference when multiple refs are supplied.
+    product_refs = references[:-1] if len(references) > 1 else references
+    chunks = []
+    for data, _ in product_refs:
+        try:
+            with Image.open(BytesIO(data)) as source:
+                preview = source.convert("RGB")
+            preview.thumbnail((64, 64), Image.Resampling.LANCZOS)
+            arr = np.asarray(preview, dtype=np.uint8)
+            # Sample central 70% to avoid existing white e-commerce margins in product photos
+            h, w = arr.shape[:2]
+            cy0, cy1 = max(0, int(h * 0.15)), max(1, int(h * 0.85))
+            cx0, cx1 = max(0, int(w * 0.15)), max(1, int(w * 0.85))
+            chunks.append(arr[cy0:cy1, cx0:cx1].reshape(-1, 3))
+        except Exception:
+            continue
+    if chunks:
+        rgb = np.concatenate(chunks, axis=0)
+        hsv = cv2.cvtColor(rgb.reshape(1, -1, 3), cv2.COLOR_RGB2HSV)[0]
+        bright_white = (hsv[:, 2] >= 215) & (hsv[:, 1] <= 32)
+        if float(bright_white.mean()) >= 0.55:
+            return "#E2E6EC", "均匀浅中性灰影棚底 #E2E6EC"
+    return "#FFFFFF", "均匀纯白影棚底 #FFFFFF"
+
+
+def _birefnet_cutout(image, *, despill_hex=None):
+    """Run local BiRefNet in an on-demand subprocess so GPU VRAM is freed immediately."""
+    py = os.environ.get("BREFNET_PY", "").strip()
+    script = str(Path(__file__).resolve().with_name("birefnet_matte.py"))
+    with TemporaryDirectory(prefix="birefnet-") as temporary:
+        src = Path(temporary) / "input.png"
+        dst = Path(temporary) / "output.png"
+        image.convert("RGB").save(src, "PNG")
+        cmd = [py, script, str(src), str(dst), "--mode", "foreground", "--no-crop"]
+        if despill_hex:
+            cmd.extend(["--despill", despill_hex])
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if res.returncode != 0 or not dst.is_file():
+            detail = (res.stderr or res.stdout or "").strip()[-180:]
+            raise OpenAISceneError(f"本机 BiRefNet 语义抠图失败：{detail or '无输出'}")
+        with Image.open(dst) as cut:
+            result = cut.convert("RGBA")
+    alpha = np.asarray(result)[..., 3]
+    if (alpha < 16).mean() < 0.05:
+        raise OpenAISceneError("BiRefNet 抠图未分离出背景，请尝试重新生成。")
+    if (alpha > 128).mean() < 0.02:
+        raise OpenAISceneError("BiRefNet 抠图后主体缺失，请尝试重新生成。")
+    return result
 
 
 def has_planner():
@@ -88,8 +150,18 @@ def _screen(references, palette):
     chunks = []
     if samples:
         chunks.append(np.array(samples, dtype=np.uint8).reshape(-1, 3))
-    for data, _ in references:
+    # Prioritize product references (weight x2) and include low-saturation hues (S>=18)
+    # so pastel green/blue/pink products never accidentally pick a colliding chroma screen.
+    product_refs = references[:-1] if len(references) > 1 else references
+    for data, _ in product_refs:
         with Image.open(BytesIO(data)) as source:
+            preview = source.convert("RGB")
+        preview.thumbnail((64, 64), Image.Resampling.LANCZOS)
+        arr = np.asarray(preview, dtype=np.uint8).reshape(-1, 3)
+        chunks.append(arr)
+        chunks.append(arr)
+    if len(references) > 1:
+        with Image.open(BytesIO(references[-1][0])) as source:
             preview = source.convert("RGB")
         preview.thumbnail((64, 64), Image.Resampling.LANCZOS)
         chunks.append(np.asarray(preview, dtype=np.uint8).reshape(-1, 3))
@@ -97,24 +169,55 @@ def _screen(references, palette):
         return _SCREENS[0]
     rgb = np.concatenate(chunks, axis=0)
     hsv = cv2.cvtColor(rgb.reshape(1, -1, 3), cv2.COLOR_RGB2HSV)
-    return min(_SCREENS, key=lambda color: np.count_nonzero(_chroma_masks(hsv, color)[1]))
+
+    def _fg_screen_score(color):
+        target = np.array([[ImageColor.getrgb(color)]], dtype=np.uint8)
+        hue = int(cv2.cvtColor(target, cv2.COLOR_RGB2HSV)[0, 0, 0])
+        dist = np.abs(hsv[..., 0].astype(np.int16) - hue)
+        dist = np.minimum(dist, 180 - dist)
+        # Count both saturated fringe and pastel hue overlap (S >= 18)
+        pastel_hit = int(np.count_nonzero((dist <= 24) & (hsv[..., 1] >= 18) & (hsv[..., 2] >= 35)))
+        fringe_hit = int(np.count_nonzero(_chroma_masks(hsv, color)[1]))
+        tinted = hsv[..., 1] >= 14
+        mean_dist = int(np.mean(dist[tinted])) if np.any(tinted) else 0
+        return (fringe_hit * 2 + pastel_hit, -mean_dist)
+
+    return min(_SCREENS, key=_fg_screen_score)
+
+
+def _border_connected(mask, *, allow_bottom_touch=False):
+    """Keep only connected components of `mask` that touch allowed outer canvas borders."""
+    num_labels, labels = cv2.connectedComponents(mask.astype(np.uint8), connectivity=8)
+    if num_labels <= 1:
+        return np.zeros_like(mask, dtype=bool)
+    edges = [labels[0, :], labels[:, 0], labels[:, -1]]
+    if not allow_bottom_touch:
+        edges.append(labels[-1, :])
+    border_ids = set(int(v) for e in edges for v in np.unique(e))
+    border_ids.discard(0)
+    if not border_ids:
+        return np.zeros_like(mask, dtype=bool)
+    return np.isin(labels, list(border_ids))
 
 
 def _despill(rgba, color):
-    """Suppress chroma screen tint on the narrow edge ring next to keyed-out pixels."""
+    """Suppress chroma screen tint on the narrow outer edge ring (<=2.2px) next to keyed-out pixels."""
     alpha = rgba[..., 3]
-    edge = (alpha > 0) & (cv2.distanceTransform((alpha > 0).astype(np.uint8), cv2.DIST_L2, 3) <= 4)
+    fg = alpha > 16
+    if not fg.any():
+        return rgba
+    edge = fg & (cv2.distanceTransform(fg.astype(np.uint8), cv2.DIST_L2, 3) <= 2.2)
     if not edge.any():
         return rgba
     r = rgba[..., 0].astype(np.int16)
     g = rgba[..., 1].astype(np.int16)
     b = rgba[..., 2].astype(np.int16)
     if color == "#00FF00":
-        g = np.where(edge, np.minimum(g, np.maximum(r, b)), g)
+        g = np.where(edge, np.minimum(g, np.maximum(r, b) + 4), g)
     elif color == "#0000FF":
-        b = np.where(edge, np.minimum(b, np.maximum(r, g)), b)
+        b = np.where(edge, np.minimum(b, np.maximum(r, g) + 4), b)
     elif color == "#FF00FF":
-        excess = np.maximum(0, np.minimum(r, b) - g)
+        excess = np.maximum(0, np.minimum(r, b) - g - 4)
         r = np.where(edge, r - excess, r)
         b = np.where(edge, b - excess, b)
     out = rgba.copy()
@@ -145,12 +248,13 @@ def _transparent(image, color, *, allow_bottom_touch=False):
     if len(border_core_sat):
         sat_floor = max(90, min(122, int(np.median(border_core_sat) * .60)))
         core = core & (hsv[..., 1] >= sat_floor)
-    # Key from saturated core chroma only so faint screen-tinted reflections on
-    # white surfaces never flood into the subject. Then trim the narrow fringe
-    # and dark cast shadow ring immediately adjacent to core chroma pixels.
+    # Restrict core chroma strictly to border-connected background regions so
+    # interior pixels of similarly-colored products (e.g. green cloth on green screen)
+    # are NEVER punched hollow or washed out by despill.
+    bg_core = _border_connected(core, allow_bottom_touch=allow_bottom_touch)
     radius = min(30, max(6, round(max(image.size) * .02)))
-    distance_to_key = cv2.distanceTransform((~core).astype(np.uint8), cv2.DIST_L2, 3)
-    bg_mask = core | ((distance_to_key <= 4) & fringe) | ((distance_to_key <= radius) & shadow)
+    distance_to_key = cv2.distanceTransform((~bg_core).astype(np.uint8), cv2.DIST_L2, 3)
+    bg_mask = bg_core | ((distance_to_key <= 3.5) & fringe) | ((distance_to_key <= radius) & shadow)
     alpha[bg_mask] = 0
     if (alpha > 128).mean() < .02:
         raise OpenAISceneError("RunningHub 结果抠图后主体缺失，请尝试重新生成。")
@@ -216,12 +320,12 @@ def _clean_chroma(image, color):
         margins = (core[0], core[-1], core[:, 0], core[:, -1])
         if np.concatenate(margins).mean() < .67 or any(edge.mean() < .38 for edge in margins):
             raise OpenAISceneError("RunningHub 返回图没有保留参考图的纯色色幕，无法提取透明贴片。")
-    # A broad RGB-distance flood fill retains shaded screen patches that touch
-    # the stickers. Key them by hue regardless of connectivity, then include
-    # the weakly tinted pixels within a narrow ring around those patches.
+    # Restrict core keying to border-connected chroma so interior decorations
+    # (such as green leaves inside a sticker card) are never punched transparent.
+    bg_core = _border_connected(core, allow_bottom_touch=False)
     radius = min(30, max(6, round(max(image.size) * .02)))
-    distance_to_key = cv2.distanceTransform((~core).astype(np.uint8), cv2.DIST_L2, 3)
-    alpha[core | ((distance_to_key <= 3) & fringe) | ((distance_to_key <= radius) & shadow)] = 0
+    distance_to_key = cv2.distanceTransform((~bg_core).astype(np.uint8), cv2.DIST_L2, 3)
+    alpha[bg_core | ((distance_to_key <= 3) & fringe) | ((distance_to_key <= radius) & shadow)] = 0
     return Image.fromarray(rgba)
 
 
@@ -355,11 +459,39 @@ def _quad_sticker_guide(size, color):
         return buffer.getvalue(), "image/png"
 
 
+def _studio_neutral_prompt(prompt, bg_hex, bg_label):
+    cleaned = prompt
+    for old, new in (
+        ("所有物体之外为真正的透明区域（alpha=0）", f"所有物体之外全部为平整干净的{bg_label}"),
+        ("所有物体之外为真正的透明区域(alpha=0)", f"所有物体之外全部为平整干净的{bg_label}"),
+        ("正方形透明素材图", f"正方形干净影棚纯底（{bg_hex}）商品静物图"),
+        ("宽透明间隔", f"宽纯底（{bg_hex}）间隔"),
+        ("独立透明前景", "独立棚拍商品前景"),
+        ("透明前景", "棚拍商品前景"),
+    ):
+        cleaned = cleaned.replace(old, new)
+    cleaned = re.sub(r"无实色底[、，,]?|[、，,]无实色底", "", cleaned)
+    return (
+        f"【干净纯底棚拍硬性要求】画布主体以外的全部背景必须为完全平整、单一均匀的{bg_label}，"
+        "一路铺满画布四边和四个角落，无渐变、无暗角、无舞台地面、无墙地接缝、无落到背景上的重阴影或暖光斑、无棋盘格。"
+        "最后一张背景参考图仅用于匹配整体氛围和主光方向，严禁把参考图的渐变背景、标题、光斑或边缘装饰画进本图。"
+        "整组商品主体（及提示词明确要求的配套陈列道具；若要求无展台/无道具则只画商品本体）完整居中，"
+        f"四周留出充足的 {bg_hex} 纯色边距，任何挂架/横杆/支架/物体都不得顶到或截断于画布左右边缘；"
+        "严格忠实保留每件商品原本的色彩、饱和度与材质纹理。\n"
+        + cleaned
+    )
+
+
 def render(
     prompt, size, *, references=(), cutout=False, palette=(),
     diagnostic_path=None, kind=None, retries=1, allow_bottom_touch=None,
 ):
-    color = _screen(references, palette) if cutout else None
+    use_birefnet = (
+        cutout
+        and kind in ("foreground", "foreground_square", "foreground_ground")
+        and birefnet_ready()
+    )
+    color = None if use_birefnet else (_screen(references, palette) if cutout else None)
     if cutout and kind == "foreground" and size[1] > size[0]:
         render_size = (1536, 1024)
     elif cutout and kind in ("foreground_square", "foreground_ground"):
@@ -369,12 +501,18 @@ def render(
     render_refs = list(references)
     if color and kind == "stickers":
         render_refs = [_quad_sticker_guide(render_size, color), *render_refs]
-    final_prompt = _chroma_prompt(prompt, color, kind=kind) if color else prompt
+    if use_birefnet:
+        bg_hex, bg_label = _neutral_backdrop(references)
+        final_prompt = _studio_neutral_prompt(prompt, bg_hex, bg_label)
+    elif color:
+        final_prompt = _chroma_prompt(prompt, color, kind=kind)
+    else:
+        final_prompt = prompt
     if diagnostic_path is not None:
         diag = Path(diagnostic_path)
         diag.parent.mkdir(parents=True, exist_ok=True)
         diag.with_name(f"{diag.stem}_prompt.txt").write_text(final_prompt, encoding="utf-8")
-    attempts = (1 + max(0, int(retries))) if color else 1
+    attempts = (1 + max(0, int(retries))) if (use_birefnet or color) else 1
     bottom_touch = (kind in ("foreground", "foreground_ground")) if allow_bottom_touch is None else bool(allow_bottom_touch)
     last_error = None
     for attempt in range(1, attempts + 1):
@@ -383,9 +521,11 @@ def render(
             diag = Path(diagnostic_path)
             attempt_diag = diag if attempt == 1 else diag.with_name(f"{diag.stem}_retry{attempt}{diag.suffix}")
         image = _execute(final_prompt, render_size, render_refs, diagnostic_path=attempt_diag)
-        if not color:
+        if not use_birefnet and not color:
             return image
         try:
+            if use_birefnet:
+                return _birefnet_cutout(image)
             return _transparent(image, color, allow_bottom_touch=bottom_touch)
         except OpenAISceneError as error:
             last_error = error
