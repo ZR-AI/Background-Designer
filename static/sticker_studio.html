@@ -45,8 +45,15 @@
   .primary { background: var(--accent); border-color: var(--accent); color: white; font-weight: 650; }
   .primary:not(:disabled):hover { background: #313a2e; }
   .run-options { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  #kitCount { padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); }
+  #kitCount, #leftRows, #rightRows { padding: 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--surface); font-size: 13px; }
   #run { white-space: nowrap; padding: 11px 21px; }
+  .side-group { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px;
+    border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+  .side-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .side-group-head strong { font-size: 12.5px; color: var(--ink); }
+  .side-group-head select { padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--surface); color: var(--ink); font-size: 12px; }
+  .side-group .field label { font-size: 11.5px; color: var(--muted); }
   .product-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px 14px;
     margin: -10px 0 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .product-upload-area { display: flex; align-items: center; gap: 10px; flex: 1 1 360px; min-width: 0; flex-wrap: wrap; }
@@ -224,6 +231,18 @@
       <p class="hint" id="source" role="status">正在读取生成设置…</p>
     </div>
     <div class="run-options">
+      <select id="leftRows" aria-label="左侧贴片行数" title="生成前设置左侧连体贴片的行数（1-4行）" disabled>
+        <option value="1" selected>左贴片：1 行</option>
+        <option value="2">左贴片：2 行</option>
+        <option value="3">左贴片：3 行</option>
+        <option value="4">左贴片：4 行</option>
+      </select>
+      <select id="rightRows" aria-label="右侧贴片行数" title="生成前设置右侧连体贴片的行数（1-4行）" disabled>
+        <option value="1">右贴片：1 行</option>
+        <option value="2">右贴片：2 行</option>
+        <option value="3" selected>右贴片：3 行</option>
+        <option value="4">右贴片：4 行</option>
+      </select>
       <select id="kitCount" aria-label="单次生成数量" disabled>
         <option value="1" selected>生成 1 套</option>
         <option value="3">生成 3 套</option>
@@ -367,8 +386,27 @@
   };
   const kitKey = kit => kit ? kit.batch_id + "/" + kit.id : "";
   const allLibraryItems = () => [...state.library, ...state.scenes];
+  const LEFT_FIELD_KEYS = ["coupon", "coupon_2", "coupon_3", "coupon_4"];
+  const RIGHT_FIELD_KEYS = ["card_top", "card_middle", "card_bottom", "card_4"];
   const isSceneKit = kit => kit?.source === "scene" || kit?.batch_id === "scene";
-  const fieldOwnerSlot = field => field.startsWith("card_") ? "cards" : field;
+  const fieldOwnerSlot = field => {
+    if (field === "cards" || field.startsWith("card_")) return "cards";
+    if (field === "coupon" || field.startsWith("coupon_")) return "coupon";
+    return field;
+  };
+  const slotSideRows = (slot, kit = state.selected) => {
+    const source = resolveSlotSource(slot, kit);
+    const raw = slot === "coupon" ? source?.left_rows : source?.right_rows;
+    const n = Number(raw);
+    if (Number.isInteger(n) && n >= 1 && n <= 4) return n;
+    return slot === "coupon" ? 1 : 3;
+  };
+  const draftSlotDirection = (draft, slot) => {
+    const dirs = draft?.directions || {};
+    if (dirs[slot] === "vertical" || dirs[slot] === "horizontal") return dirs[slot];
+    const keys = slot === "coupon" ? LEFT_FIELD_KEYS : RIGHT_FIELD_KEYS;
+    return keys.some(k => dirs[k] === "vertical") ? "vertical" : "horizontal";
+  };
   const sideCopyFields = () => state.config?.side_copy_fields || [];
   const componentFields = () => state.config?.components || {};
   const dates = new Intl.DateTimeFormat("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -601,6 +639,8 @@
     const ready = Boolean(state.config?.providers?.runninghub);
     const hasProduct = Boolean(state.productUpload?.upload_id);
     const locked = !state.config || state.busy || state.uploadingProduct;
+    $("leftRows").disabled = locked;
+    $("rightRows").disabled = locked;
     $("kitCount").disabled = locked;
     $("productDrop").disabled = locked;
     $("includeBackdrop").disabled = locked;
@@ -717,6 +757,37 @@
 
   function updateCopyFieldStates() {
     if (!state.selected) return;
+    const draft = kitDraft(state.selected.batch_id, state.selected.id);
+    for (const slot of ["coupon", "cards"]) {
+      const group = $("fields").querySelector(`[data-side-group="${slot}"]`);
+      if (!group) continue;
+      const source = resolveSlotSource(slot);
+      const editable = !!source && !isSceneKit(source);
+      const rows = slotSideRows(slot);
+      const dir = draftSlotDirection(draft, slot);
+      const dirSelect = group.querySelector(`[data-slot-dir="${slot}"]`);
+      if (dirSelect) {
+        dirSelect.value = dir;
+        dirSelect.disabled = !editable;
+      }
+      const headTitle = group.querySelector(".side-group-title");
+      if (headTitle) {
+        const baseName = slot === "coupon" ? "左侧贴片" : "右侧贴片";
+        headTitle.textContent = `${baseName}（${rows} ${dir === "vertical" ? "列" : "格"}）`;
+      }
+      const keys = slot === "coupon" ? LEFT_FIELD_KEYS : RIGHT_FIELD_KEYS;
+      keys.forEach((fieldName, idx) => {
+        const row = group.querySelector(`[data-field-row="${fieldName}"]`);
+        if (!row) return;
+        row.hidden = idx >= rows;
+        const lbl = row.querySelector("label");
+        if (lbl) {
+          lbl.textContent = rows === 1
+            ? (slot === "coupon" ? "左侧文案" : "右侧文案")
+            : (dir === "vertical" ? `第 ${idx + 1} 列（从左到右）` : `第 ${idx + 1} 格（从上到下）`);
+        }
+      });
+    }
     for (const input of $("fields").querySelectorAll("input, textarea")) {
       const slot = fieldOwnerSlot(input.name);
       const source = resolveSlotSource(slot);
@@ -725,11 +796,6 @@
       input.placeholder = editable ? ""
         : source ? "当前使用 AI 自动布景组件，切为贴片素材可编辑文案"
         : "当前未启用该组件，可在「搭配组件」中选用";
-    }
-    for (const select of $("fields").querySelectorAll("select")) {
-      const slot = fieldOwnerSlot(select.dataset.field);
-      const source = resolveSlotSource(slot);
-      select.disabled = !source || isSceneKit(source);
     }
   }
 
@@ -887,6 +953,11 @@
       draft.sourceCopy[name] = value;
       draft.translations = {};
       syncLangUI();
+    } else if (section === "directions" && (name === "coupon" || name === "cards")) {
+      const keys = name === "coupon" ? LEFT_FIELD_KEYS : RIGHT_FIELD_KEYS;
+      for (const k of keys) delete draft.directions[k];
+      draft.directions[name] = value;
+      updateCopyFieldStates();
     } else {
       const fields = draft[section];
       if (value === null) delete fields[name];
@@ -900,7 +971,11 @@
     updateControls();
     state.renderRequest?.abort();
     clearTimeout(state.renderTimer);
-    state.renderTimer = setTimeout(renderPreview, 220);
+    if (section === "directions") {
+      renderPreview();
+    } else {
+      state.renderTimer = setTimeout(renderPreview, 220);
+    }
   }
 
   function getLayerTransform(slot) {
@@ -1159,9 +1234,6 @@
     message("editNotice", "");
     const draft = kitDraft(kit.batch_id, kit.id);
     syncCopyInputs(draft.copy);
-    for (const select of $("fields").querySelectorAll("select")) {
-      select.value = draft.directions[select.dataset.field] === "vertical" ? "vertical" : "horizontal";
-    }
     syncComponentChoices();
     updateCopyFieldStates();
     syncLangUI();
@@ -1180,11 +1252,12 @@
   }
 
   function setupFields(fields) {
-    for (const [name, [label, limit]] of Object.entries(fields)) {
-      const side = sideCopyFields().includes(name);
+    const makeSimpleField = name => {
+      if (!fields[name]) return null;
+      const [label, limit] = fields[name];
       const row = document.createElement("div");
       const title = document.createElement("label");
-      const input = document.createElement(side ? "textarea" : "input");
+      const input = document.createElement("input");
       row.className = "field";
       title.textContent = label;
       title.htmlFor = input.id = "copy-" + name;
@@ -1192,24 +1265,57 @@
       input.maxLength = limit;
       input.autocomplete = "off";
       input.addEventListener("input", () => updateDraft("copy", name, input.value));
-      if (side) {
-        const heading = document.createElement("div");
-        const direction = document.createElement("select");
-        heading.className = "field-heading";
-        direction.id = "direction-" + name;
-        direction.dataset.field = name;
-        direction.setAttribute("aria-label", label + "排版方向");
-        direction.add(new Option("横排", "horizontal"));
-        direction.add(new Option("竖排", "vertical"));
-        direction.onchange = () => updateDraft("directions", name, direction.value);
+      row.append(title, input);
+      return row;
+    };
+    const makeSideGroup = (slot, keys, baseTitle) => {
+      const group = document.createElement("div");
+      group.className = "side-group";
+      group.dataset.sideGroup = slot;
+      const head = document.createElement("div");
+      head.className = "side-group-head";
+      const heading = document.createElement("strong");
+      heading.className = "side-group-title";
+      heading.textContent = baseTitle;
+      const dirSelect = document.createElement("select");
+      dirSelect.id = "direction-" + slot;
+      dirSelect.dataset.slotDir = slot;
+      dirSelect.setAttribute("aria-label", baseTitle + "横竖排版");
+      dirSelect.add(new Option("横版（横排字）", "horizontal"));
+      dirSelect.add(new Option("竖版（贴片旋转+竖排）", "vertical"));
+      dirSelect.onchange = () => updateDraft("directions", slot, dirSelect.value);
+      head.append(heading, dirSelect);
+      group.append(head);
+      keys.forEach((name, idx) => {
+        const spec = fields[name];
+        if (!spec) return;
+        const [label, limit] = spec;
+        const row = document.createElement("div");
+        row.className = "field";
+        row.dataset.fieldRow = name;
+        const title = document.createElement("label");
+        const input = document.createElement("textarea");
+        title.textContent = label;
+        title.htmlFor = input.id = "copy-" + name;
+        input.name = name;
+        input.maxLength = limit;
         input.rows = 2;
-        heading.append(title, direction);
-        row.append(heading);
-      } else {
-        row.append(title);
-      }
-      row.append(input);
-      $("fields").append(row);
+        input.autocomplete = "off";
+        input.addEventListener("input", () => updateDraft("copy", name, input.value));
+        row.append(title, input);
+        if (slot === "coupon" && idx > 0) row.hidden = true;
+        if (slot === "cards" && idx > 2) row.hidden = true;
+        group.append(row);
+      });
+      return group;
+    };
+    const headRow = makeSimpleField("headline");
+    const subRow = makeSimpleField("subhead");
+    const leftGroup = makeSideGroup("coupon", LEFT_FIELD_KEYS, "左侧贴片");
+    const rightGroup = makeSideGroup("cards", RIGHT_FIELD_KEYS, "右侧贴片");
+    const footRow = makeSimpleField("footer");
+    for (const el of [headRow, subRow, leftGroup, rightGroup, footRow]) {
+      if (el) $("fields").append(el);
     }
   }
 
@@ -1583,6 +1689,8 @@
       const query = new URLSearchParams({
         provider: "runninghub",
         count: $("kitCount").value,
+        left_rows: $("leftRows").value,
+        right_rows: $("rightRows").value,
       });
       if (state.productUpload?.upload_id) {
         query.set("product_upload_id", state.productUpload.upload_id);

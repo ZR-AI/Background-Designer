@@ -252,9 +252,48 @@ COMPONENTS = {
     "headline": "顶部主标题",
     "subhead": "副横幅",
     "coupon": "左侧贴片",
-    "cards": "右侧三格卡",
+    "cards": "右侧贴片",
     "scene_fg": "商品前景",
     "footer": "底栏",
+}
+DEFAULT_LEFT_ROWS = 1
+DEFAULT_RIGHT_ROWS = 3
+_VALID_SIDE_ROWS = (1, 2, 3, 4)
+_LEFT_FIELD_KEYS = ("coupon", "coupon_2", "coupon_3", "coupon_4")
+_RIGHT_FIELD_KEYS = ("card_top", "card_middle", "card_bottom", "card_4")
+_ROW_INSETS = {
+    1: ((.16, .17, .84, .83),),
+    2: ((.15, .10, .85, .44), (.15, .56, .85, .90)),
+    3: ((.15, .125, .85, .315), (.15, .385, .85, .605), (.15, .695, .85, .905)),
+    4: ((.15, .08, .85, .24), (.15, .30, .85, .46), (.15, .54, .85, .70), (.15, .76, .85, .92)),
+}
+_SIDE_PLACEMENT_H = {
+    "coupon": {
+        1: (.035, .406, .255, .575),
+        2: (.030, .365, .260, .615),
+        3: (.030, .321, .263, .645),
+        4: (.028, .295, .263, .685),
+    },
+    "cards": {
+        1: (.745, .406, .965, .575),
+        2: (.740, .365, .970, .615),
+        3: (.737, .321, .970, .645),
+        4: (.737, .295, .972, .685),
+    },
+}
+_SIDE_PLACEMENT_V = {
+    "coupon": {
+        1: (.030, .370, .195, .615),
+        2: (.028, .370, .298, .620),
+        3: (.025, .370, .365, .620),
+        4: (.025, .370, .405, .620),
+    },
+    "cards": {
+        1: (.805, .370, .970, .615),
+        2: (.702, .370, .972, .620),
+        3: (.635, .370, .975, .620),
+        4: (.595, .370, .975, .620),
+    },
 }
 _SCENE_COMPONENT_SLOTS = ("scene_bg", "headline", "subhead", "scene_fg", "coupon", "cards")
 _SCENE_TOP_PLACEMENT = {
@@ -268,21 +307,114 @@ _GUIDE_PLACEMENT = {
     "cards": (.65, .44, .92, .76),
     "footer": (.07, .84, .93, .96),
 }
+_GUIDE_SIDE_Y = {
+    1: (.52, .67),
+    2: (.47, .71),
+    3: (.44, .76),
+    4: (.41, .79),
+}
 _CARD_COPY_AREAS = {
     "card_top": (.15, .125, .85, .315),
     "card_middle": (.15, .385, .85, .605),
     "card_bottom": (.15, .695, .85, .905),
+    "card_4": (.15, .76, .85, .92),
 }
-_SIDE_COPY_AREAS = {"coupon": (.16, .17, .84, .83), **_CARD_COPY_AREAS}
+_SIDE_COPY_AREAS = {
+    "coupon": (.16, .17, .84, .83),
+    "coupon_2": (.15, .56, .85, .90),
+    "coupon_3": (.15, .695, .85, .905),
+    "coupon_4": (.15, .76, .85, .92),
+    **_CARD_COPY_AREAS,
+}
+_VALID_DIRECTION_KEYS = set(_SIDE_COPY_AREAS) | {"coupon", "cards"}
 FIELDS = {
     "headline": ("顶部主标题", 60),
     "subhead": ("副横幅", 80),
-    "coupon": ("左侧贴片", 100),
-    "card_top": ("右侧卡片 · 上", 100),
-    "card_middle": ("右侧卡片 · 中", 100),
-    "card_bottom": ("右侧卡片 · 下", 100),
+    "coupon": ("左侧贴片 · 第 1 格", 100),
+    "coupon_2": ("左侧贴片 · 第 2 格", 100),
+    "coupon_3": ("左侧贴片 · 第 3 格", 100),
+    "coupon_4": ("左侧贴片 · 第 4 格", 100),
+    "card_top": ("右侧贴片 · 第 1 格", 100),
+    "card_middle": ("右侧贴片 · 第 2 格", 100),
+    "card_bottom": ("右侧贴片 · 第 3 格", 100),
+    "card_4": ("右侧贴片 · 第 4 格", 100),
     "footer": ("底栏", 100),
 }
+
+
+def _clamp_side_rows(value, default):
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return default
+    return n if n in _VALID_SIDE_ROWS else default
+
+
+def _side_rows(style, slot):
+    if slot == "coupon":
+        return _clamp_side_rows((style or {}).get("left_rows"), DEFAULT_LEFT_ROWS)
+    if slot == "cards":
+        return _clamp_side_rows((style or {}).get("right_rows"), DEFAULT_RIGHT_ROWS)
+    return 1
+
+
+def _side_field_names(slot, rows):
+    keys = _LEFT_FIELD_KEYS if slot == "coupon" else _RIGHT_FIELD_KEYS
+    return keys[:_clamp_side_rows(rows, DEFAULT_LEFT_ROWS if slot == "coupon" else DEFAULT_RIGHT_ROWS)]
+
+
+def _slot_direction(slot, copy_directions, rows):
+    if slot not in ("coupon", "cards"):
+        return "horizontal"
+    direct = copy_directions.get(slot)
+    if direct in ("horizontal", "vertical"):
+        return direct
+    for field in _side_field_names(slot, rows):
+        if copy_directions.get(field) == "vertical":
+            return "vertical"
+    return "horizontal"
+
+
+def _slot_placement(slot, style, *, rotated=False):
+    if slot in ("coupon", "cards"):
+        rows = _side_rows(style, slot)
+        table = _SIDE_PLACEMENT_V if rotated else _SIDE_PLACEMENT_H
+        return table[slot][rows]
+    return PLACEMENT[slot]
+
+
+def _side_row_desc(rows, side_label):
+    if rows == 1:
+        return f"{side_label}是单格浅色贴片"
+    return f"{side_label}是有连续外框的竖向 {rows} 格连体卡片（内部用清晰横隔线均分成高度相等的 {rows} 格浅色文字区）"
+
+
+def _sheet_rules(source, left_rows=DEFAULT_LEFT_ROWS, right_rows=DEFAULT_RIGHT_ROWS):
+    left_desc = _side_row_desc(left_rows, "左侧")
+    right_desc = _side_row_desc(right_rows, "右侧")
+    if source == "runninghub":
+        return (
+            "参考图是一张竖版 9:16 直播素材排版稿。把五件无字组件重新设计成同一套成熟的电商运营视觉。\n"
+            "沿用参考图的布局、留白、格数和尺寸关系：从上到下依次是宽主标题牌、窄副横幅、一左一右两件侧卡、宽底栏。\n"
+            f"严格遵守侧卡格数：{left_desc}；{right_desc}。保留宽阔间隔和画布外沿的空白。\n"
+            "主标题牌用更丰富的装饰边框建立主次，副横幅收细，五件共享同一套材质、光向和装饰母题。\n"
+            "在组件边缘表现材质层次和细节，中央牌面及每个小格中央用浅色留白供后期排版，不写任何文字或数字。\n"
+            "所有物件正面平视，背景没有任何投影、图案、水印或景物，装饰和阴影只出现在组件的实体轮廓内。"
+        )
+    ly0, ly1 = _GUIDE_SIDE_Y[left_rows]
+    ry0, ry1 = _GUIDE_SIDE_Y[right_rows]
+    return (
+        "原创电商直播素材底板，竖版 9:16，输出真正透明的 PNG。以下坐标均为整张图的百分比：\n"
+        "1. 标题牌 x=9–91%，y=5–21%，一个浅色宽横牌。\n"
+        "2. 副标题条 x=20–80%，y=27–36%，一个浅色窄横条。\n"
+        f"3. 左侧贴片 x=8–35%，y={round(ly0*100)}–{round(ly1*100)}%，{left_desc}。\n"
+        f"4. 右侧贴片 x=65–92%，y={round(ry0*100)}–{round(ry1*100)}%，{right_desc}。\n"
+        "5. 底栏 x=7–93%，y=84–96%，宽横条，浅色表面。\n"
+        "这五个底板都是正面视角，各自边缘完整，彼此之间有宽阔透明间距。每个板的中央及卡片每格\n"
+        "中央留出足够宽且平整的浅色文字区，纹理和装饰主要在边缘。所有装饰与底板相连。\n"
+        "所有底板留空，不画任何文字、字母、数字、印章、商品、人像、悬浮配件、水印或背景纹理。\n"
+        "五个底板周围以及画面间隙均为真实透明 alpha=0，无棋盘格。"
+    )
 
 SHEET_PROMPT = """原创电商直播素材底板，竖版 9:16，输出真正透明的 PNG。以下坐标均为整张图的百分比：
 1. 标题牌 x=9–91%，y=5–21%，一个浅色宽横牌。
@@ -598,7 +730,7 @@ def _plan_product_styles(
     return product_name, product_summary, products, styles
 
 
-def _split_sheet(sheet):
+def _split_sheet(sheet, *, left_rows=DEFAULT_LEFT_ROWS, right_rows=DEFAULT_RIGHT_ROWS):
     alpha = np.asarray(sheet.getchannel("A"))
     error = "素材图需要五块互相分离的透明底板"
     if np.count_nonzero(alpha == 0) < alpha.size * .20:
@@ -613,9 +745,13 @@ def _split_sheet(sheet):
     objects.sort(key=lambda rect: rect[1] + rect[3] / 2)
     headline, subhead, side_a, side_b, footer = objects
     coupon, cards = sorted((side_a, side_b), key=lambda rect: rect[0])
-    if any(w < h * 2 for _, _, w, h, _ in (headline, subhead, footer)) or (
-        cards[3] < cards[2] * 1.1 or (coupon[0] + coupon[2]) > cards[0]
-    ):
+    bad_banners = any(w < h * 2 for _, _, w, h, _ in (headline, subhead, footer))
+    bad_overlap = (coupon[0] + coupon[2]) > cards[0]
+    bad_tall = (
+        (right_rows >= 3 and cards[3] < cards[2] * 1.05)
+        or (left_rows >= 3 and coupon[3] < coupon[2] * 1.05)
+    )
+    if bad_banners or bad_overlap or bad_tall:
         raise openai_scene.OpenAISceneError("素材图的横幅或侧卡未生成在可裁切位置")
     padding = max(1, round(sheet.width * .008))
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * padding + 1, 2 * padding + 1))
@@ -629,24 +765,81 @@ def _split_sheet(sheet):
         yield slot, plate
 
 
-def _layout_guide(index):
-    """Show the required five silhouettes on a common vertical reference canvas."""
+def _draw_multicell_guide(box_w, box_h, rows):
+    """Draw a clean neutral multi-row connected sticker frame silhouette for 1-4 rows."""
+    plate = Image.new("RGBA", (box_w, box_h), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(plate)
+    pad = max(4, round(min(box_w, box_h) * 0.03))
+    radius = max(14, round(box_w * 0.12))
+    border_w = max(5, round(box_w * 0.04))
+    draw.rounded_rectangle(
+        (pad, pad, box_w - pad - 1, box_h - pad - 1),
+        radius=radius, fill=(236, 236, 236, 255), outline=(146, 146, 146, 255), width=border_w,
+    )
+    inner_x0 = pad + border_w + max(4, round(box_w * 0.03))
+    inner_x1 = box_w - pad - border_w - max(4, round(box_w * 0.03))
+    inner_y0 = pad + border_w + max(4, round(box_h * 0.02))
+    inner_y1 = box_h - pad - border_w - max(4, round(box_h * 0.02))
+    cell_gap = max(6, round(box_h * 0.035)) if rows > 1 else 0
+    total_h = inner_y1 - inner_y0 - cell_gap * (rows - 1)
+    cell_h = max(12, total_h / rows)
+    cell_r = max(8, round(min(inner_x1 - inner_x0, cell_h) * 0.16))
+    for idx in range(rows):
+        cy0 = round(inner_y0 + idx * (cell_h + cell_gap))
+        cy1 = round(cy0 + cell_h)
+        draw.rounded_rectangle(
+            (inner_x0, cy0, inner_x1, cy1),
+            radius=cell_r, fill=(248, 248, 248, 255), outline=(176, 176, 176, 255), width=2,
+        )
+        if idx < rows - 1:
+            div_y = round(cy1 + cell_gap / 2)
+            draw.line([(pad + border_w, div_y), (box_w - pad - border_w, div_y)], fill=(150, 150, 150, 255), width=max(3, border_w // 2))
+    return plate
+
+
+def _layout_guide(index, *, left_rows=DEFAULT_LEFT_ROWS, right_rows=DEFAULT_RIGHT_ROWS):
+    """Show the required five silhouettes (with custom 1-4 row side cards) on a vertical reference canvas."""
     reference = tuple(STYLES)[index % len(STYLES)]
     width, height = (720, 1280)
     guide = Image.new("RGBA", (width, height))
     with Image.open(EXAMPLES / f"{reference}.webp") as preset:
-        for slot, plate in _split_sheet(preset.convert("RGBA")):
+        preset_plates = dict(_split_sheet(preset.convert("RGBA")))
+    for slot in PLACEMENT:
+        if slot == "coupon":
+            ly0, ly1 = _GUIDE_SIDE_Y[left_rows]
+            left, top, right, bottom = (.08, ly0, .35, ly1)
+            box = (round((right - left) * width), round((bottom - top) * height))
+            if left_rows == 1 and "coupon" in preset_plates:
+                plate = preset_plates["coupon"]
+                neutral = ImageOps.grayscale(plate).convert("RGBA")
+                neutral.putalpha(plate.getchannel("A"))
+                neutral = ImageOps.contain(neutral, box, Image.Resampling.LANCZOS)
+            else:
+                neutral = _draw_multicell_guide(box[0], box[1], left_rows)
+        elif slot == "cards":
+            ry0, ry1 = _GUIDE_SIDE_Y[right_rows]
+            left, top, right, bottom = (.65, ry0, .92, ry1)
+            box = (round((right - left) * width), round((bottom - top) * height))
+            if right_rows == 3 and "cards" in preset_plates:
+                plate = preset_plates["cards"]
+                neutral = ImageOps.grayscale(plate).convert("RGBA")
+                neutral.putalpha(plate.getchannel("A"))
+                neutral = ImageOps.contain(neutral, box, Image.Resampling.LANCZOS)
+            else:
+                neutral = _draw_multicell_guide(box[0], box[1], right_rows)
+        else:
             left, top, right, bottom = _GUIDE_PLACEMENT[slot]
+            plate = preset_plates[slot]
             neutral = ImageOps.grayscale(plate).convert("RGBA")
             neutral.putalpha(plate.getchannel("A"))
             neutral = ImageOps.contain(
                 neutral, (round((right - left) * width), round((bottom - top) * height)),
                 Image.Resampling.LANCZOS,
             )
-            guide.alpha_composite(neutral, (
-                round(((left + right) * width - neutral.width) / 2),
-                round(((top + bottom) * height - neutral.height) / 2),
-            ))
+        guide.alpha_composite(neutral, (
+            round(((left + right) * width - neutral.width) / 2),
+            round(((top + bottom) * height - neutral.height) / 2),
+        ))
     return guide
 
 
@@ -1141,7 +1334,7 @@ def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
         if return_meta and fg_geom[2] > 0 and fg_geom[3] > 0:
             meta.append(("scene_fg", fg_cutout, fg_geom))
 
-    for slot, (left, top, right, bottom) in PLACEMENT.items():
+    for slot in PLACEMENT:
         resolved = _resolve_slot(slot, base_kit, component_overrides)
         if resolved is None:
             continue
@@ -1158,8 +1351,14 @@ def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
             if return_meta and scene_geom[2] > 0 and scene_geom[3] > 0:
                 meta.append((slot, scene_cutout, scene_geom))
             continue
+        is_side = slot in ("coupon", "cards")
+        rows = _side_rows(source_style, slot) if is_side else 1
+        plate_dir = _slot_direction(slot, copy_directions, rows) if is_side else "horizontal"
+        rotated = is_side and plate_dir == "vertical"
+        left, top, right, bottom = _slot_placement(slot, source_style, rotated=rotated)
         base_box = (round((right - left) * width), round((bottom - top) * height))
-        with Image.open(source_folder / f"{slot}.png") as source:
+        with Image.open(source_folder / f"{slot}.png") as raw_source:
+            source = raw_source.transpose(Image.Transpose.ROTATE_90) if rotated else raw_source
             base_plate = ImageOps.contain(source, base_box, Image.Resampling.LANCZOS)
             if abs(scale - 1.0) > 1e-4:
                 plate = ImageOps.contain(
@@ -1169,8 +1368,11 @@ def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
                 )
             else:
                 plate = base_plate
-        fields = _CARD_COPY_AREAS if slot == "cards" else (slot,)
-        for field in fields:
+        if is_side:
+            field_specs = list(zip(_side_field_names(slot, rows), _ROW_INSETS[rows]))
+        else:
+            field_specs = [(slot, None)]
+        for field, base_inset in field_specs:
             text = copy.get(field)
             if not text:
                 continue
@@ -1178,9 +1380,15 @@ def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
             title = slot == "headline"
             font = _font(source_style, heading=text if title and treatment else "", treatment=treatment)
             flow = None
-            if field in _SIDE_COPY_AREAS:
-                inset = _SIDE_COPY_AREAS[field]
-                flow = copy_directions.get(field, "horizontal")
+            if is_side:
+                if rotated:
+                    x0, y0, x1, y1 = base_inset
+                    # Map horizontal cell inset under 90-degree CCW rotation: (x, y) -> (y, 1 - x)
+                    inset = (y0, 1.0 - x1, y1, 1.0 - x0)
+                    flow = "vertical"
+                else:
+                    inset = base_inset
+                    flow = "horizontal"
             elif title:
                 inset = (.15, .26, .85, .74)
             elif slot == "footer":
@@ -1289,6 +1497,10 @@ def _run(folder, job):
         _save_job(folder, job)
         style_id = kit["id"]
         style = kit.get("design") or STYLES[style_id]
+        left_rows = _clamp_side_rows(job.get("left_rows"), DEFAULT_LEFT_ROWS)
+        right_rows = _clamp_side_rows(job.get("right_rows"), DEFAULT_RIGHT_ROWS)
+        style["left_rows"] = left_rows
+        style["right_rows"] = right_rows
         try:
             backdrop_image = None
             backdrop_prompt_text = ""
@@ -1296,7 +1508,7 @@ def _run(folder, job):
             foreground_prompt_text = ""
             if source != "example":
                 direction = directions[index]
-                rules = _REFERENCE_SHEET_PROMPT if source == "runninghub" else SHEET_PROMPT
+                rules = _sheet_rules(source, left_rows=left_rows, right_rows=right_rows)
                 if mode == "product":
                     summary = job.get("product_summary") or ""
                     product_line = f"商品风格定制：{job.get('product_name') or '商品'}"
@@ -1319,13 +1531,13 @@ def _run(folder, job):
                     diagnostics.mkdir(parents=True, exist_ok=True)
                     guide_idx = guide_indices[index] if index < len(guide_indices) else index
                     sheet = runninghub_scene.render_studio(
-                        prompt, SIZE, guide=_layout_guide(guide_idx),
+                        prompt, SIZE, guide=_layout_guide(guide_idx, left_rows=left_rows, right_rows=right_rows),
                         palette=(style["swatch"], style["accent"]),
                         diagnostic_path=diagnostics / "source.png",
                     )
                 else:
                     sheet = _generate_sheet(prompt)
-                split_plates = dict(_split_sheet(sheet))
+                split_plates = dict(_split_sheet(sheet, left_rows=left_rows, right_rows=right_rows))
                 if include_backdrop:
                     bg_desc = style.get("background_prompt") or (
                         f"{job.get('product_name') or '商品'}主题电商直播海报背景（{job.get('product_summary') or direction}），"
@@ -1377,6 +1589,8 @@ def _run(folder, job):
             done_update = {
                 "status": "done",
                 "preview": f"/out/sticker-studio/{job['id']}/{style_id}/preview.png",
+                "left_rows": left_rows,
+                "right_rows": right_rows,
             }
             if backdrop_image is not None:
                 done_update["background_url"] = f"/out/sticker-studio/{job['id']}/{style_id}/backdrop.png"
@@ -1734,6 +1948,8 @@ def _library_kits(folder, job):
             "display_layout": job.get("display_layout") or "",
             "foreground_mode": fg_mode,
             "foreground_mode_label": fg_mode_label,
+            "left_rows": _side_rows(style, "coupon"),
+            "right_rows": _side_rows(style, "cards"),
             "created": job.get("created"), "status": "done",
             "swatch": style["swatch"], "gradient": _gradient_colors(style),
             "preview": f"/out/sticker-studio/{folder.name}/{style_id}/preview.png",
@@ -1880,18 +2096,22 @@ def active_batch():
 def start(
     previous_id: str | None = None,
     provider: str | None = None,
-    count: int = 3,
+    count: int = 1,
     product_upload_id: str | None = None,
     style_note: str | None = None,
     include_backdrop: bool = True,
     include_foreground: bool = True,
     display_layout: str = DEFAULT_FOREGROUND_LAYOUT,
+    left_rows: int = DEFAULT_LEFT_ROWS,
+    right_rows: int = DEFAULT_RIGHT_ROWS,
 ):
     source = provider or "runninghub"
     if source != "runninghub":
         raise HTTPException(400, "当前仅支持 RunningHub + DeepSeek")
     if count not in (1, 3):
         raise HTTPException(400, "单次生成数量仅支持 1 套或 3 套")
+    if left_rows not in _VALID_SIDE_ROWS or right_rows not in _VALID_SIDE_ROWS:
+        raise HTTPException(400, "左右侧贴片行数仅支持 1 至 4 行")
     if display_layout not in _VALID_DISPLAY_LAYOUTS:
         raise HTTPException(400, "商品陈列方式无效")
     if not (runninghub_scene.ready() and runninghub_scene.has_planner()):
@@ -1934,6 +2154,8 @@ def start(
         "include_backdrop": use_backdrop,
         "include_foreground": use_foreground,
         "display_layout": effective_layout if mode == "product" else "",
+        "left_rows": left_rows,
+        "right_rows": right_rows,
         "style_note": clean_note, "count": count, "created": time.time(),
         "phase": "planning", "directions": directions, "guide_indices": guide_indices,
         "kits": [
@@ -1954,6 +2176,8 @@ def status(job_id: str):
         style = kit.get("design") or STYLES.get(kit["id"])
         if style:
             kit["gradient"] = _gradient_colors(style)
+            kit["left_rows"] = _side_rows(style, "coupon")
+            kit["right_rows"] = _side_rows(style, "cards")
         if kit.get("status") == "done":
             if (folder / kit["id"] / "backdrop.png").is_file():
                 kit["background_url"] = f"/out/sticker-studio/{job_id}/{kit['id']}/backdrop.png"
@@ -2010,7 +2234,7 @@ def _parse_render_payload(raw_payload):
         raise HTTPException(400, "文案或排版设置格式无效")
     if not isinstance(component_sources, dict):
         raise HTTPException(400, "组件搭配格式无效")
-    if any(key not in _SIDE_COPY_AREAS or value not in ("horizontal", "vertical")
+    if any(key not in _VALID_DIRECTION_KEYS or value not in ("horizontal", "vertical")
            for key, value in copy_directions.items()):
         raise HTTPException(400, "未知的贴片排版方向")
     for key, value in copy.items():
