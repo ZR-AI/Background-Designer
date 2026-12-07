@@ -68,87 +68,129 @@ TRANSLATE_LANGS = {
     "ru": ("俄语 · Русский", "concise, punchy Russian for e-commerce livestream graphics"),
 }
 _MOVABLE_SLOTS = ("scene_fg", "headline", "subhead", "coupon", "cards", "footer")
-DEFAULT_FOREGROUND_LAYOUT = "auto"
+DEFAULT_FOREGROUND_LAYOUT = "full_table"
 FOREGROUND_MODES = {
     "hanging": {
-        "label": "自然悬挂展示",
-        "option_label": "自然悬挂展示（布艺/服饰/挂件）",
-        "render_kind": "foreground_square",
+        "label": "贴片橱窗 · 自然悬挂",
+        "option_label": "贴片橱窗 · 自然悬挂（布艺/服饰/挂件）",
+        "render_kind": "foreground",
         "allow_bottom_touch": False,
         "tall_box": True,
+        "sticker_framed": True,
         "default_count": 3,
         "rule": (
-            "使用独立完整的短原木壁挂挂钩板（如带 3~4 个圆木钉的短木条）或两端有完整封闭收口/圆球堵头的简约小挂架自然垂挂展示商品，适合抹布、毛巾、围裙、衣物、包包、厨具挂件等软质或带挂环商品。"
-            "【挂架完整收口硬性要求】挂架或挂钩板必须是完整独立的一整件，左右两端清晰完整收口并留在画布内部（左右各留至少 10% 干净纯色边距），严禁画无限延伸的金属长管或让挂杆触碰、截断于画布左右边缘。"
-            "【织物物理质感硬性要求】布料/毛巾/织物必须受重力自然下垂、呈现真实的柔软褶皱、圆润折边与自然垂感，轻盈舒展地挂在木钉或挂钩上；"
-            "绝对禁止把软布硬折成三角形纸板、硬挺立牌或像塑料块一样直立在桌面上，严禁使用厚重木箱或桌面展台。"
+            "打造一块横宽 3D 立体贴片风格的商品橱窗组件（完全无任何文字、数字或按钮）："
+            "后方衬以与本套贴片同材质、同配色、同边角装饰母题的立体圆角/拱形装饰背框，背框内上方嵌入一根完整独立、两端清晰收口于背框内部的短原木或简约金属挂钩条，"
+            "让抹布、毛巾、围裙、衣物、包包、厨具挂件等软质商品自然垂挂在挂钩上。"
+            "【织物与挂架硬性要求】布料/毛巾/织物必须受重力自然下垂、呈现真实的柔软褶皱、圆润折边与松软垂感，严禁硬折成三角形纸板或僵硬立在桌面上；"
+            "整块贴片背框与短挂钩条必须完整留在画布内部、四周留白，严禁任何边框或横杆被画布左右边缘截断。"
         ),
     },
     "floor_ground": {
-        "label": "落地直立展示",
-        "option_label": "落地直立展示（大件/家电/整箱）",
+        "label": "贴片橱窗 · 落地大件",
+        "option_label": "贴片橱窗 · 落地大件（家电/整箱/家具）",
         "render_kind": "foreground_ground",
         "allow_bottom_touch": True,
         "tall_box": True,
+        "sticker_framed": True,
         "default_count": 1,
         "rule": (
-            "直接落地直立展示，适合大号物品（家电、风扇、吸尘器、行李箱、椅子、收纳柜、大桶装或整箱商品等）。"
-            "【严禁上桌】绝不使用任何桌子、矮展台、礼盒台面或阶梯台，商品按真实比例直接稳立在极简柔和的接触阴影或极薄圆弧地垫上，"
-            "以单件主推为主（不把大件缩小复制成三件玩具）。"
+            "专为大号物品（家电、电压力锅、风扇、吸尘器、行李箱、椅柜、大桶装或整箱商品等）设计的横宽 3D 立体贴片橱窗组件（完全无任何文字、数字或按钮）："
+            "底部为稳重低矮的同色系圆弧立体贴片底座，后方衬以与本套贴片同材质、同描边和少量边角装饰的宽幅圆角/拱形立体背板。"
+            "【大件真实体量要求】商品按真实大体积比例稳立在低矮贴片底座上，顶部轮廓可略微破框而出增强立体感；绝不使用高桌面或把大件缩小复制成三件玩具，以 1 件主推为主。"
         ),
     },
     "basket_drape": {
-        "label": "篮筐/托盘软陈列",
-        "option_label": "篮筐/托盘软陈列（毛巾/零食/生鲜）",
+        "label": "贴片橱窗 · 篮筐软陈列",
+        "option_label": "贴片橱窗 · 篮筐软陈列（毛巾/零食/生鲜）",
         "render_kind": "foreground",
         "allow_bottom_touch": True,
         "tall_box": False,
+        "sticker_framed": True,
         "default_count": 3,
         "rule": (
-            "使用浅藤编篮、磨砂陶瓷浅托盘或极简浅口收纳筐进行柔和陈列，适合抹布/毛巾卷、棉柔巾、零食散装、水果生鲜、母婴日用品。"
-            "布艺或软质商品应柔软卷起、蓬松叠放或有一角自然柔和垂出篮沿，展现真实松软触感与自然折痕；"
-            "严禁把软质商品硬折成僵硬几何三角或生硬立牌。"
+            "横宽 3D 立体贴片风格的商品橱窗组件（完全无任何文字、数字或按钮）："
+            "后方为与本套贴片同材质、同配色的多层圆角/拱形立体装饰背框，前方承接同色系低矮立体贴片底座，底座上居中放置浅藤编篮、磨砂陶瓷浅托盘或礼盒浅盘，"
+            "适合抹布/毛巾卷、棉柔巾、零食曲奇、水果生鲜与日用软包。布艺或软质商品应柔软卷起、蓬松叠放或有一角自然柔和垂出篮沿，严禁硬折成僵硬几何三角。"
+        ),
+    },
+    "tiered": {
+        "label": "贴片橱窗 · 阶梯错层",
+        "option_label": "贴片橱窗 · 阶梯错层（瓶罐/礼盒/小件）",
+        "render_kind": "foreground",
+        "allow_bottom_touch": True,
+        "tall_box": False,
+        "sticker_framed": True,
+        "default_count": 3,
+        "rule": (
+            "横宽 3D 立体贴片风格的商品橱窗组件（类似高端电商活动橱窗贴片，但完全无任何文字、数字、价格牌或 GO 按钮）："
+            "后方为与本套贴片同材质、同描边与同边角装饰母题的多层拱形/圆角立体装饰背板，前方衔接同色系精致低矮 3D 阶梯错层台座。"
+            "适合护肤品瓶罐、彩妆、数码 3C、礼盒、小家电与瓶装饮品，商品高低错落稳立在阶梯台上，顶部适度突破背框轮廓增强立体橱窗层次感。"
+        ),
+    },
+    "fan": {
+        "label": "贴片橱窗 · 扇形展开",
+        "option_label": "贴片橱窗 · 扇形展开（多色/多件小品）",
+        "render_kind": "foreground",
+        "allow_bottom_touch": True,
+        "tall_box": False,
+        "sticker_framed": True,
+        "default_count": 3,
+        "rule": (
+            "横宽 3D 立体贴片风格的商品橱窗组件（完全无任何文字、数字、价格标签或按钮）："
+            "后方为与本套贴片同风格的圆弧立体装饰背框，底部衔接低矮宽幅浅弧形立体贴片展台，两侧点缀少量与贴片呼应的立体装饰元素。"
+            "主商品居中略靠前正对镜头，左右多色或多件商品沿浅弧对称展开，画面饱满精致。"
+        ),
+    },
+    "full_table": {
+        "label": "全宽直播桌台",
+        "option_label": "全宽直播桌台（占满底部无空隙）",
+        "render_kind": "foreground_table",
+        "allow_bottom_touch": True,
+        "tall_box": False,
+        "sticker_framed": False,
+        "full_bleed": True,
+        "default_count": 4,
+        "rule": (
+            "面向坐姿数字人/坐姿主播的绝对正视水平全宽直播桌台视角：镜头 100% 正对桌台正前方平视拍摄（严格 0° 水平一点正视图），"
+            "桌面的前缘线条、后缘线条必须与画布底边完全水平平行（左右高度完全一致），严禁任何斜拍、侧拍或 30°/45° 斜角透视！"
+            "平直稳重、柜身高度充裕的现代直播展示桌台横贯整个画面下半部分（桌台正面柜体+桌面占据画布下半约 46%~54% 高度），"
+            "桌台台面与正面柜体必须 100% 顶满画布最左边缘、最右边缘和最底边缘，左右和底部绝对不能出现任何空隙、圆角内缩、桌腿或悬空底座。"
+            "【多件横向陈列硬性要求】严禁只在桌子正中间孤零零摆 1 件商品！必须将 3~5 件同款商品（或多图全部商品）沿宽阔水平桌面的左、中、右大范围横向铺开陈列（覆盖桌面约 70%~85% 宽度），"
+            "做自然的前后错落、轻微角度变化或主次分组摆放，还原真实丰富的电商直播间带货桌面；桌面上只直接摆放商品本体，严禁在商品背后额外加画框、立体背板或橱窗框。"
+            "台面与商品上方区域留白干净用于抠出透明区域让坐姿主播自然坐在桌台后方；"
+            "桌台正面材质与配色呼应本套主题（如哑光奶白、浅木纹、磨砂石纹或柔和主题色），正面保持纯净平整，严禁印任何品牌 Logo、文字、数字标号或贴纸。"
         ),
     },
     "floating_clean": {
         "label": "纯商品无展台",
-        "option_label": "纯商品无展台（自由百搭）",
+        "option_label": "纯商品无展台（仅手动可选）",
         "render_kind": "foreground_square",
         "allow_bottom_touch": False,
         "tall_box": True,
+        "sticker_framed": False,
         "default_count": 2,
         "rule": (
-            "纯商品主体高清组合展示，严禁绘制任何桌子、展台、木块、挂架、篮筐或底座道具。"
+            "纯商品主体高清组合展示，严禁绘制任何桌子、展台、立体背框、木块、挂架、篮筐或底座道具。"
             "只按商品真实物理形态与体量自然错落组合（软质商品保持自然平叠或轻盈卷叠，大件保留单件完整立体感，小件可 2~3 件错落），"
             "边缘干净清晰、仅保留商品之间轻微接触阴影，方便自由拖放叠加到任意背景中。"
         ),
     },
-    "tiered": {
-        "label": "阶梯错层展台",
-        "option_label": "阶梯错层展台（瓶罐/礼盒/小件）",
-        "render_kind": "foreground",
-        "allow_bottom_touch": True,
-        "tall_box": False,
-        "default_count": 3,
-        "rule": (
-            "精致圆润的低矮 3D 阶梯错层展台，适合护肤品瓶罐、彩妆、数码 3C、礼盒、小瓶装饮品等中小型硬质商品。"
-            "主商品居中靠前放在宽主台面，后方商品错落放在略高台阶上，台面与台身材质轻盈高级、与主题配色协调。"
-        ),
-    },
-    "fan": {
-        "label": "扇形台面展台",
-        "option_label": "扇形台面展台（多色小件）",
-        "render_kind": "foreground",
-        "allow_bottom_touch": True,
-        "tall_box": False,
-        "default_count": 3,
-        "rule": (
-            "低矮宽幅的浅弧形椭圆展示台，适合扁平盒装、口红、饮料罐或多色同款中小型商品。"
-            "主商品居中略靠前正对镜头，左右商品沿浅弧对称展开形成层次。"
-        ),
-    },
 }
-_VALID_DISPLAY_LAYOUTS = (DEFAULT_FOREGROUND_LAYOUT, *FOREGROUND_MODES, openai_scene.MIXED_DISPLAY_LAYOUT)
+_AUTO_FOREGROUND_MODES = ("hanging", "floor_ground", "basket_drape", "tiered", "fan")
+_VALID_DISPLAY_LAYOUTS = ("auto", *FOREGROUND_MODES, openai_scene.MIXED_DISPLAY_LAYOUT)
+
+
+def _infer_auto_foreground_mode(product_name="", product_summary=""):
+    """Fallback category matcher when DeepSeek omits or returns floating_clean under auto mode."""
+    text = f"{product_name} {product_summary}"
+    if any(k in text for k in ("抹布", "洗碗布", "毛巾", "浴巾", "围裙", "衣物", "上衣", "外套", "裙", "裤", "袜", "织物", "挂件", "围巾", "窗帘")):
+        return "hanging"
+    if any(k in text for k in ("家电", "压力锅", "电饭", "空气炸锅", "微波炉", "烤箱", "风扇", "吸尘器", "洗衣机", "冰箱", "行李箱", "椅", "柜", "整箱", "大桶", "饮水机", "净化器")):
+        return "floor_ground"
+    if any(k in text for k in ("零食", "饼干", "曲奇", "糖果", "坚果", "水果", "生鲜", "即抛", "湿巾", "抽纸", "棉柔巾", "软包")):
+        return "basket_drape"
+    return "tiered"
 
 
 def register_scene_delete_hook(callback):
@@ -328,7 +370,7 @@ def _normalize_style(raw):
         style["foreground_mode"] = fg_mode.strip()
     fg_count = raw.get("foreground_count")
     if isinstance(fg_count, (int, float)) and not isinstance(fg_count, bool):
-        style["foreground_count"] = max(1, min(3, int(round(fg_count))))
+        style["foreground_count"] = max(1, min(5, int(round(fg_count))))
     style.update(title=style["ink"], outline=_tint(style["swatch"], .86))
     return style
 
@@ -406,7 +448,9 @@ def _plan_product_styles(
     )
     foreground_instruction = ""
     if include_foreground:
-        mode_guide = "；".join(f"{key}（{spec['option_label']}）" for key, spec in FOREGROUND_MODES.items())
+        auto_mode_guide = "；".join(
+            f"{key}（{FOREGROUND_MODES[key]['option_label']}）" for key in _AUTO_FOREGROUND_MODES
+        )
         multi_note = (
             "同时按参考图顺序逐一识别每张商品并填写 products，前景方案必须覆盖全部参考商品、不混用品牌与外观。"
             if mixed else ""
@@ -420,12 +464,13 @@ def _plan_product_styles(
             )
         else:
             foreground_instruction = (
-                f"{multi_note}同时为每套设计最符合该商品物理属性的透明商品前景方案（foreground_mode、foreground_count、foreground_prompt）："
-                f"必须先判断商品材质软硬和真实尺寸，从以下 6 种陈列形态中为该商品选择最真实自然的一种填入 foreground_mode：{mode_guide}。"
-                "【核心物理原则】1) 抹布、毛巾、围裙、衣物、布艺等软质商品严禁硬折成三角或僵硬立在桌面上，应优先选 hanging（自然垂挂在挂杆/挂架上，呈现真实柔软褶皱与垂坠感）或 basket_drape（柔软卷叠/轻搭在收纳篮或浅盘里）；"
-                "2) 大号物品（家电、风扇、吸尘器、行李箱、椅柜、大桶/整箱装等）严禁缩小摆上桌子，必须选 floor_ground（落地直立，foreground_count 填 1）或 floating_clean；"
-                "3) 瓶罐、护肤品、礼盒、小零食盒等中小型硬质商品可选 tiered、fan、basket_drape 或 floating_clean；"
-                "4) 生成多套时，每套都必须符合该商品的合理物理形态（可在合理形态间做材质与氛围区分，切忌为了凑花样把软布或大件塞回硬桌面展台）。"
+                f"{multi_note}同时为每套设计「立体贴片式商品橱窗」透明前景方案（foreground_mode、foreground_count、foreground_prompt）："
+                "所有前景都必须带有与同套贴片完全一致风格的 3D 无字立体装饰背框/底座（严禁任何文字、数字、价格标签或按钮），"
+                f"必须先判断商品材质软硬和真实尺寸，严格从以下 5 种贴片橱窗形态中选择最符合该商品品类的一种填入 foreground_mode（绝对禁止填 floating_clean）：{auto_mode_guide}。"
+                "【核心品类匹配原则】1) 抹布、毛巾、围裙、衣物、布艺等软质商品严禁硬折成三角或僵硬立在桌面上，应优先选 hanging（贴片背框内嵌短木钉/挂钩自然垂挂）或 basket_drape（贴片背框+浅篮筐柔软叠放）；"
+                "2) 大号物品（家电、电压力锅、风扇、吸尘器、行李箱、椅柜、大桶/整箱装等）严禁摆上高桌或缩小成玩具，必须选 floor_ground（低矮圆弧贴片底座+立体背框，foreground_count 填 1）；"
+                "3) 瓶罐、护肤品、礼盒、小家电、小零食盒等中小型硬质商品选 tiered（贴片背框+阶梯错层台）或 fan（贴片背框+扇形宽台）；"
+                "4) 生成多套时，每套都必须带与同套贴片风格一致的无字 3D 立体背框/底座，且符合商品的真实物理形态。"
                 "按商品体量填写合理件数 foreground_count（大件填 1，中小件或套装填 2~3）。"
             )
     instructions = (
@@ -448,18 +493,33 @@ def _plan_product_styles(
             "description": "该套风格对应的 9:16 3D 亮面海报抽象舞台背景的主题、配色、贴边装饰与光感，不写文案、不画商品和人物",
         }
     if include_foreground:
+        locked_is_table = locked_mode == "full_table"
+        locked_is_plain = locked_mode == "floating_clean"
         item_fields["foreground_mode"] = {
             "type": "string",
-            "enum": list(FOREGROUND_MODES),
-            "description": "最契合该商品物理属性的前景陈列原型键值",
+            "enum": [locked_mode] if locked_mode else list(_AUTO_FOREGROUND_MODES),
+            "description": "前景陈列原型键值",
         }
         item_fields["foreground_count"] = {
             "type": "integer",
             "description": "合理展示件数（1至3，大件商品填1，中小件或套装填2或3）",
         }
+        if locked_is_table:
+            fg_field_desc = (
+                "高挑全宽直播桌台（材质与配色呼应本套主题、台面宽阔平整、正面无文字无Logo）以及 3~5 件商品沿桌面左中右横向错落铺开陈列的摆放与光影描述；"
+                "严禁只在中间放 1 件，也严禁在桌面上额外添加立体画框、拱形背板、橱窗框或任何文字"
+            )
+            fg_count_desc = "桌面陈列商品件数（全宽直播桌台填 3 至 5，铺开陈列禁止只填 1）"
+        elif locked_is_plain:
+            fg_field_desc = "纯商品主体组合摆放与光影质感描述，严禁任何桌子、展台、背框或文字"
+            fg_count_desc = "合理展示件数（1至3，大件商品填1，中小件或套装填2或3）"
+        else:
+            fg_field_desc = "无字 3D 贴片式商品橱窗前景的立体背框造型、装饰母题、商品摆放/垂挂姿势与材质配色描述，严禁任何文字和按钮"
+            fg_count_desc = "合理展示件数（1至3，大件商品填1，中小件或套装填2或3）"
+        item_fields["foreground_count"]["description"] = fg_count_desc
         item_fields["foreground_prompt"] = {
             "type": "string",
-            "description": "透明商品前景的摆放/垂挂姿势、材质物理质感、配套道具（若有）与配色描述，不写文案",
+            "description": fg_field_desc,
         }
     fields = {
         "product_name": {"type": "string", "description": "简短中文商品名称（2-10字）"},
@@ -476,9 +536,18 @@ def _plan_product_styles(
     if provider == "runninghub":
         bg_sample = ',"background_prompt":"浅青薄荷与奶白高亮渐变抽象舞台，左右边缘飘浮半透明水波光带、清透泡泡和星芒"' if include_backdrop else ""
         sample_mode = locked_mode or "hanging"
+        if locked_mode == "full_table":
+            fg_sample_text = "哑光浅米白配原木纹理的高挑全宽直播桌台横贯画面下半部，正面简洁平整无字，四件同款商品沿宽阔水平桌面左、中、右横向错落铺开陈列（左右分组+前排主推，层次丰富），桌面上只放商品本体，无背后画框或橱窗"
+            fg_sample_count = 4
+        elif locked_mode == "floating_clean":
+            fg_sample_text = "两件商品本体自然错落组合，干净柔和商业布光，无任何展台底座或背框"
+            fg_sample_count = 2
+        else:
+            fg_sample_text = "与贴片同款的浅米白配浅青描边无字 3D 拱形立体背框，边角点缀水珠与叶脉，框内上方嵌入完整短木钉挂钩条，三块多色柔软抹布自然垂挂呈现松软褶皱"
+            fg_sample_count = 3
         fg_sample = (
-            f',"foreground_mode":"{sample_mode}","foreground_count":3,'
-            '"foreground_prompt":"极简浅木与香槟金属细横杆挂架，三块多色柔软抹布自然垂挂在横杆上，呈现松软褶皱与自然重力垂坠感"'
+            f',"foreground_mode":"{sample_mode}","foreground_count":{fg_sample_count},'
+            f'"foreground_prompt":"{fg_sample_text}"'
             if include_foreground else ""
         )
         prod_sample = ',"products":[{"name":"商品1","appearance":"包装颜色与造型"}]' if (include_foreground and mixed) else ""
@@ -518,8 +587,8 @@ def _plan_product_styles(
             style = _normalize_style(raw)
             if locked_mode:
                 style["foreground_mode"] = locked_mode
-            elif include_foreground and style.get("foreground_mode") not in FOREGROUND_MODES:
-                style["foreground_mode"] = "floating_clean"
+            elif include_foreground and style.get("foreground_mode") not in _AUTO_FOREGROUND_MODES:
+                style["foreground_mode"] = _infer_auto_foreground_mode(product_name, product_summary)
             if style["name"] in names:
                 style["name"] = f"{style['name'][:20]}·{idx}"
             names.add(style["name"])
@@ -617,11 +686,54 @@ def _generate_backdrop(prompt, style, provider, *, diagnostic_path=None):
     return ImageOps.fit(image.convert("RGB"), SIZE, Image.Resampling.LANCZOS), full_prompt
 
 
-def _place_foreground_image(source, size, *, tall_box=False):
+def _crop_full_bleed_table(source):
+    """Crop a full-bleed livestream table strictly to its solid horizontal edge-to-edge span."""
+    rgba = source.convert("RGBA")
+    alpha = np.asarray(rgba)[..., 3]
+    solid = alpha > 128
+    ys = np.where(solid.any(axis=1))[0]
+    if not len(ys):
+        return rgba
+    top_y = int(ys[0])
+    bottom_y = int(ys[-1]) + 1
+    # Find the horizontal span that is solid across the bottom 12% desk fascia
+    band_h = max(8, round((bottom_y - top_y) * 0.12))
+    bottom_band = solid[max(top_y, bottom_y - band_h):bottom_y, :]
+    col_cov = bottom_band.mean(axis=0)
+    solid_cols = np.where(col_cov >= 0.60)[0]
+    if len(solid_cols) >= max(32, round(rgba.width * 0.65)):
+        # Trim 2px inward from detected left/right edge to eliminate anti-alias feather slivers
+        x0 = min(int(solid_cols[0]) + 2, rgba.width - 1)
+        x1 = max(x0 + 16, int(solid_cols[-1]) - 1)
+    else:
+        xs = np.where(solid.any(axis=0))[0]
+        x0, x1 = (int(xs[0]), int(xs[-1]) + 1) if len(xs) else (0, rgba.width)
+    return rgba.crop((x0, top_y, x1, bottom_y))
+
+
+def _place_foreground_image(source, size, *, tall_box=False, full_bleed=False):
     width, height = size
     alpha = source.getchannel("A")
     if alpha.getextrema()[1] <= 24 or alpha.histogram()[0] < source.width * source.height * 0.05:
         raise openai_scene.OpenAISceneError("生成的前景缺少可用的透明区域或商品主体。")
+    if full_bleed:
+        cropped = _crop_full_bleed_table(source)
+        target_h = max(16, round(cropped.height * (width / max(1, cropped.width))))
+        subject = cropped.resize((width, target_h), Image.Resampling.LANCZOS)
+        max_h = round(height * 0.52)
+        if subject.height > max_h:
+            # Find the tabletop horizon row (>=85% opaque across full width) and
+            # only trim excess blank desk fascia strictly below the tabletop + min apron.
+            sa = np.asarray(subject)[..., 3] > 128
+            full_rows = np.where(sa.mean(axis=1) >= 0.85)[0]
+            table_y = int(full_rows[0]) if len(full_rows) else int(subject.height * 0.55)
+            min_apron = round(height * 0.24)
+            safe_keep_h = min(subject.height, max(max_h, table_y + min_apron))
+            if safe_keep_h < subject.height:
+                subject = subject.crop((0, 0, width, safe_keep_h))
+        foreground = Image.new("RGBA", size)
+        foreground.alpha_composite(subject, dest=(0, max(0, height - subject.height)))
+        return foreground
     bounds = alpha.point(lambda value: 255 if value > 8 else 0).getbbox()
     max_w = round(width * (0.90 if tall_box else 0.92))
     max_h = round(height * (0.34 if tall_box else 0.255))
@@ -633,62 +745,113 @@ def _place_foreground_image(source, size, *, tall_box=False):
     return foreground
 
 
+def _sticker_style_ref(plates):
+    """Compose the kit's freshly generated headline + footer plates on white as a visual style reference."""
+    canvas = Image.new("RGB", (1024, 680), "#ffffff")
+    chosen = [plates[s] for s in ("headline", "footer") if s in plates]
+    if not chosen:
+        chosen = list(plates.values())[:2]
+    if not chosen:
+        return None
+    slots = [(40, 40, 944, 300), (40, 380, 944, 240)]
+    for plate, (x, y, bw, bh) in zip(chosen, slots):
+        fitted = ImageOps.contain(plate.convert("RGBA"), (bw, bh), Image.Resampling.LANCZOS)
+        px = x + (bw - fitted.width) // 2
+        py = y + (bh - fitted.height) // 2
+        canvas.paste(fitted, (px, py), mask=fitted.getchannel("A"))
+    buf = BytesIO()
+    canvas.save(buf, "JPEG", quality=92)
+    return buf.getvalue(), "image/jpeg"
+
+
 def _generate_foreground(
     prompt, style, product_images, reference_bg, provider, *,
     display_layout=DEFAULT_FOREGROUND_LAYOUT, products=(), diagnostic_path=None,
+    sticker_plates=None,
 ):
     count = len(product_images)
     mixed = count > 1
     fg_mode = style.get("foreground_mode")
     if fg_mode not in FOREGROUND_MODES:
-        fg_mode = display_layout if display_layout in FOREGROUND_MODES else "floating_clean"
+        fg_mode = display_layout if display_layout in FOREGROUND_MODES else "tiered"
     spec = FOREGROUND_MODES[fg_mode]
+    sticker_framed = bool(spec.get("sticker_framed", False))
+    full_bleed = bool(spec.get("full_bleed", False))
+    sticker_ref = _sticker_style_ref(sticker_plates) if (sticker_framed and sticker_plates) else None
     display_count = style.get("foreground_count") or spec["default_count"]
+    if full_bleed and not mixed:
+        display_count = max(3, min(5, display_count))
+    style_ref_desc = (
+        "最后一张图是本套已生成的 3D 直播贴片视觉参考，请严格沿用它的边框立体厚度、圆角/拱形层次、材质光感、配色渐变和少量边角装饰元素，"
+        "打造一块与整套贴片风格高度统一的无字 3D 立体贴片橱窗背框与底座，将商品自然陈列其中（绝不照抄空白长条排版，也绝不画任何文字或按钮）。"
+        if sticker_ref is not None
+        else (
+            "最后一张图是严格 0° 水平的正视全宽桌台几何位置模板：必须严格对齐模板中完全水平的桌面前后横线与桌台高度（绝不把桌台画斜或侧拍），"
+            "只将模板色块渲染成与本套配色协调的高级真实材质桌台（表面无任何文字或 Logo）。"
+            if full_bleed
+            else "最后一张图仅用于匹配整体配色和主光方向，严禁复制背景图中的图案或装饰。"
+        )
+    )
     if mixed:
         ref_lines = "\n".join(
             f"- 参考图 {index}：{item['name']}，{item['appearance']}"
             for index, item in enumerate(products, 1)
         ) if products else f"- 共 {count} 张商品参考图，请完整保留每件商品的外观与品牌标识。"
         fg_refs = (
-            f"第 1 到第 {count} 张输入图分别是 {count} 种商品，最后一张图只用于匹配整体配色和主光方向。"
+            f"第 1 到第 {count} 张输入图分别是 {count} 种商品，{style_ref_desc}"
             "每种参考商品都至少出现一件，分别按对应原图忠实还原颜色、材质纹理、包装、轮廓和可见标识。"
             "保持各商品可辨认，禁止遗漏、合并或把一件商品的包装、品牌和图案移到另一件上。"
             f"\n商品与参考图的对应关系如下\n{ref_lines}"
         )
     else:
-        count_phrase = (
-            "只展示 1 件核心主商品（若原图本身是组合套装，则按完整一套自然呈现），严禁强行复制出多件迷你副本。"
-            if display_count == 1
-            else f"自然展示约 {display_count} 件参考图中的同款商品（若原图本身含多色/组合装，则自然呈现对应配色组合），主次分明、避免互相遮挡关键轮廓。"
-        )
+        if full_bleed:
+            count_phrase = (
+                f"必须在宽阔桌面上沿左、中、右横向铺开陈列 {display_count} 件参考图中的同款商品（覆盖桌面约 70%~85% 宽度，前后错落、轻微角度变化或左右分组摆放，主次分明、互不完全遮挡），"
+                "严禁只在桌子正中间孤零零摆 1 件商品！"
+            )
+        else:
+            count_phrase = (
+                "只展示 1 件核心主商品（若原图本身是组合套装，则按完整一套自然呈现），严禁强行复制出多件迷你副本。"
+                if display_count == 1
+                else f"自然展示约 {display_count} 件参考图中的同款商品（若原图本身含多色/组合装，则自然呈现对应配色组合），主次分明、避免互相遮挡关键轮廓。"
+            )
         fg_refs = (
             "第 1 张输入图是商品外观参考，忠实保留原图的材质肌理、颜色、比例、花纹和可见标识。"
-            "第 2 张图仅用于匹配整体配色和主光方向，严禁复制背景图中的图案或装饰。"
+            f"{style_ref_desc}"
             f"{count_phrase}"
         )
     common_rules = (
         "正面平视微俯商业产品精修视角，光影自然立体、真实还原商品材质触感与重量感。"
         "整组主体边缘完整清晰，所有物体之外为真正的透明区域（alpha=0）。"
-        "背景图里的标题、装饰或色块不进入前景，商品外无额外文案、无水印、无人物、无手部、无实色底、无棋盘格。"
+        "【严禁无中生有写字】立体贴片背框、底座、飘带及整个画面除商品原包装自带标识外，严禁出现任何促销文字、汉字、英文、数字、价格标签、优惠券或 GO 按钮图标；无水印、无人物、无手部、无实色底、无棋盘格。"
     )
     full_prompt = (
         f"{prompt.strip()}\n"
         f"陈列方式：{spec['label']}。{spec['rule']}\n"
         f"{fg_refs}\n{common_rules}\n"
-        f"整体色调与光感呼应 {style['swatch']} 和 {style['accent']}，干净通透。"
+        f"整体色调与材质细节呼应本套贴片设计（{style.get('prompt', '')}），主副色为 {style['swatch']} 和 {style['accent']}，精致通透。"
     )
-    ref_copy = reference_bg.convert("RGB")
-    ref_copy.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
-    ref_buf = BytesIO()
-    ref_copy.save(ref_buf, "JPEG", quality=90)
-    bg_ref = (ref_buf.getvalue(), "image/jpeg")
+    if sticker_ref is not None:
+        tail_ref = sticker_ref
+    elif full_bleed:
+        # Use a strictly 0-degree horizontal front-facing geometric counter guide
+        # tinted with the kit's palette so Seedream locks into frontal orthographic framing.
+        tail_ref = runninghub_scene.full_table_guide((1024, 1024), (style["swatch"], style["accent"]))
+    else:
+        ref_copy = reference_bg.convert("RGB")
+        ref_copy.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+        ref_buf = BytesIO()
+        ref_copy.save(ref_buf, "JPEG", quality=90)
+        tail_ref = (ref_buf.getvalue(), "image/jpeg")
     if provider == "runninghub":
         generated = runninghub_scene.render(
-            full_prompt, SIZE, references=[*product_images, bg_ref],
+            full_prompt, SIZE, references=[*product_images, tail_ref],
             cutout=True, palette=(style["swatch"], style["accent"]),
             diagnostic_path=diagnostic_path,
             kind=spec["render_kind"],
             allow_bottom_touch=spec["allow_bottom_touch"],
+            sticker_style_ref=(sticker_ref is not None),
+            full_bleed_bottom=full_bleed,
         )
     else:
         extensions = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
@@ -696,7 +859,7 @@ def _generate_foreground(
         for index, (raw, media_type) in enumerate(product_images, 1):
             name = "product" if count == 1 else f"product_{index:02d}"
             files.append(("image[]", (f"{name}{extensions.get(media_type, '.jpg')}", raw, media_type)))
-        files.append(("image[]", ("background.jpg", *bg_ref)))
+        files.append(("image[]", ("style_ref.jpg", *tail_ref)))
         response = openai_scene._request("/images/edits", 240, data={
             "model": os.environ.get("OPENAI_SCENE_IMAGE_MODEL") or openai_scene.DEFAULT_IMAGE_MODEL,
             "quality": os.environ.get("OPENAI_SCENE_IMAGE_QUALITY") or openai_scene.DEFAULT_IMAGE_QUALITY,
@@ -706,7 +869,7 @@ def _generate_foreground(
             "prompt": full_prompt,
         }, files=files)
         generated = openai_scene._generated_image(response)
-    placed = _place_foreground_image(generated, SIZE, tall_box=spec["tall_box"])
+    placed = _place_foreground_image(generated, SIZE, tall_box=spec["tall_box"], full_bleed=full_bleed)
     return placed, full_prompt, fg_mode
 
 
@@ -805,14 +968,43 @@ def _layout_params(layout_overrides, slot):
 
 
 def _fg_layer_image(folder, style, size, *, has_footer=False, transform=(0.0, 0.0, 1.0)):
-    """Load and place a transparent product foreground cleanly above footer when present."""
+    """Load and place a transparent product foreground cleanly above footer (or flush bottom for full_table)."""
     with Image.open(_fg_file(folder, style)) as source:
         rgba = source.convert("RGBA")
     bounds = rgba.getchannel("A").getbbox()
     cutout = rgba.crop(bounds) if bounds else rgba
     width, height = size
     fg_mode = style.get("foreground_mode")
-    tall_box = bool(FOREGROUND_MODES.get(fg_mode, {}).get("tall_box"))
+    mode_spec = FOREGROUND_MODES.get(fg_mode, {})
+    tall_box = bool(mode_spec.get("tall_box"))
+    full_bleed = bool(mode_spec.get("full_bleed"))
+    dx, dy, scale = transform
+    if full_bleed:
+        base_h = max(16, round(cutout.height * (width / max(1, cutout.width))))
+        base_placed = cutout.resize((width, base_h), Image.Resampling.LANCZOS)
+        max_h = round(height * 0.54)
+        if base_placed.height > max_h:
+            sa = np.asarray(base_placed)[..., 3] > 128
+            full_rows = np.where(sa.mean(axis=1) >= 0.85)[0]
+            table_y = int(full_rows[0]) if len(full_rows) else int(base_placed.height * 0.55)
+            safe_h = min(base_placed.height, max(max_h, table_y + round(height * 0.24)))
+            if safe_h < base_placed.height:
+                base_placed = base_placed.crop((0, 0, width, safe_h))
+        cx0 = width / 2
+        cy0 = height - base_placed.height / 2
+        if abs(scale - 1.0) > 1e-4:
+            placed = base_placed.resize(
+                (max(12, round(base_placed.width * scale)), max(12, round(base_placed.height * scale))),
+                Image.Resampling.LANCZOS,
+            )
+        else:
+            placed = base_placed
+        cx = cx0 + dx * width
+        cy = cy0 + dy * height
+        canvas = Image.new("RGBA", size)
+        _composite_clipped(canvas, placed, (round(cx - placed.width / 2), round(cy - placed.height / 2)))
+        geom = (cx0 / width, cy0 / height, base_placed.width / width, base_placed.height / height)
+        return canvas, placed, geom
     if has_footer:
         max_w = round(width * (0.86 if tall_box else 0.88))
         max_h = round(height * (0.29 if tall_box else 0.225))
@@ -824,7 +1016,6 @@ def _fg_layer_image(folder, style, size, *, has_footer=False, transform=(0.0, 0.
     base_placed = ImageOps.contain(cutout, (max_w, max_h), Image.Resampling.LANCZOS)
     cx0 = width / 2
     cy0 = max(0, bottom_y - base_placed.height) + base_placed.height / 2
-    dx, dy, scale = transform
     if abs(scale - 1.0) > 1e-4:
         placed = ImageOps.contain(
             cutout,
@@ -925,10 +1116,12 @@ def _resolve_slot(slot, base_kit, component_overrides):
 
 
 def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
-            copy_directions=None, component_overrides=None, layout_overrides=None, return_meta=False):
+            copy_directions=None, component_overrides=None, layout_overrides=None,
+            return_meta=False, return_stickers_overlay=False):
     layers = {}
     meta = []
     overlay = Image.new("RGBA", size)
+    stickers_overlay = Image.new("RGBA", size) if return_stickers_overlay else None
     copy_directions = copy_directions or {}
     component_overrides = component_overrides or {}
     layout_overrides = layout_overrides or {}
@@ -959,6 +1152,8 @@ def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
                 source_folder, slot, size, transform=(dx, dy, scale),
             )
             overlay.alpha_composite(scene_canvas)
+            if stickers_overlay is not None:
+                stickers_overlay.alpha_composite(scene_canvas)
             layers[slot] = scene_cutout
             if return_meta and scene_geom[2] > 0 and scene_geom[3] > 0:
                 meta.append((slot, scene_cutout, scene_geom))
@@ -999,12 +1194,16 @@ def _render(folder, style, copy, size=SIZE, *, typography="art", direction="",
         cy = cy0 + dy * height
         dest = (round(cx - plate.width / 2), round(cy - plate.height / 2))
         _composite_clipped(overlay, plate, dest)
+        if stickers_overlay is not None:
+            _composite_clipped(stickers_overlay, plate, dest)
         layers[slot] = plate
         if return_meta:
             geom = (cx0 / width, cy0 / height, base_plate.width / width, base_plate.height / height)
             meta.append((slot, plate, geom))
     if return_meta:
         return overlay, layers, meta
+    if return_stickers_overlay:
+        return overlay, layers, stickers_overlay
     return overlay, layers
 
 
@@ -1126,6 +1325,7 @@ def _run(folder, job):
                     )
                 else:
                     sheet = _generate_sheet(prompt)
+                split_plates = dict(_split_sheet(sheet))
                 if include_backdrop:
                     bg_desc = style.get("background_prompt") or (
                         f"{job.get('product_name') or '商品'}主题电商直播海报背景（{job.get('product_summary') or direction}），"
@@ -1139,7 +1339,7 @@ def _run(folder, job):
                     )
                 if include_foreground and product_images:
                     fg_desc = style.get("foreground_prompt") or (
-                        f"{job.get('product_name') or '商品'}自然商品前景展示，与{style['name']}主题协调"
+                        f"{job.get('product_name') or '商品'}无字 3D 贴片式商品橱窗前景，与{style['name']}贴片风格统一"
                     )
                     ref_bg = backdrop_image if backdrop_image is not None else _gradient(style, SIZE)
                     fg_diag = (folder / "diagnostics" / style_id / "foreground.png") if source == "runninghub" else None
@@ -1148,15 +1348,17 @@ def _run(folder, job):
                         display_layout=display_layout,
                         products=job.get("products") or (),
                         diagnostic_path=fg_diag,
+                        sticker_plates=split_plates,
                     )
                     style["foreground_mode"] = resolved_fg_mode
             else:
                 with Image.open(EXAMPLES / f"{style_id}.webp") as example:
                     sheet = example.convert("RGBA")
+                split_plates = dict(_split_sheet(sheet))
             with TemporaryDirectory(prefix="kit-", dir=folder) as temp:
                 staging = Path(temp) / "plates"
                 staging.mkdir()
-                for slot, plate in _split_sheet(sheet):
+                for slot, plate in split_plates.items():
                     plate.save(staging / f"{slot}.png")
                 if backdrop_image is not None:
                     backdrop_image.save(staging / "backdrop.png")
@@ -1859,11 +2061,19 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
     cleaned_copy, copy_directions, component_sources, layout_overrides = _parse_render_payload(copy)
     overrides = _component_overrides(component_sources, (job_id, style_id), (folder, style, direction))
     base_kit = (folder, style, direction)
-    overlay, layers = _render(
-        folder, style, cleaned_copy, typography=typography, direction=direction,
-        copy_directions=copy_directions, component_overrides=overrides,
-        layout_overrides=layout_overrides,
-    )
+    if format == "zip":
+        overlay, layers, stickers_overlay = _render(
+            folder, style, cleaned_copy, typography=typography, direction=direction,
+            copy_directions=copy_directions, component_overrides=overrides,
+            layout_overrides=layout_overrides, return_stickers_overlay=True,
+        )
+    else:
+        stickers_overlay = None
+        overlay, layers = _render(
+            folder, style, cleaned_copy, typography=typography, direction=direction,
+            copy_directions=copy_directions, component_overrides=overrides,
+            layout_overrides=layout_overrides,
+        )
     if format == "preview":
         overlay.thumbnail((540, 960), Image.Resampling.LANCZOS)
         return Response(_png(overlay), media_type="image/png", headers={"Cache-Control": "no-store"})
@@ -1878,9 +2088,9 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
             active_backdrop = ImageOps.fit(bg_img.convert("RGB"), overlay.size, Image.Resampling.LANCZOS)
     else:
         active_backdrop = gradient_backdrop
-    composite = active_backdrop.copy()
-    composite.paste(overlay, mask=overlay.getchannel("A"))
     if format == "gradient":
+        composite = active_backdrop.copy()
+        composite.paste(overlay, mask=overlay.getchannel("A"))
         return Response(_png(composite), media_type="image/png", headers={
             "Content-Disposition": f'attachment; filename="{style_id}-gradient.png"',
         })
@@ -1891,27 +2101,16 @@ def render(job_id: str, style_id: str, copy: dict, format: str = "preview", typo
     with ZipFile(data, "w") as archive:
         for slot, plate in layers.items():
             archive.writestr(f"components/{slot}.png", _png(plate))
-            resolved = _resolve_slot(slot, base_kit, overrides)
-            if resolved and not resolved[1].get("is_scene") and (resolved[0] / f"{slot}.png").is_file():
-                archive.write(resolved[0] / f"{slot}.png", f"blank-components/{slot}.png")
-            else:
-                archive.writestr(f"blank-components/{slot}.png", _png(plate))
         archive.writestr("overlay.png", _png(overlay))
-        archive.writestr("white-preview.png", _png(_white(overlay)))
-        gradient_composite = gradient_backdrop.copy()
-        gradient_composite.paste(overlay, mask=overlay.getchannel("A"))
+        archive.writestr("stickers-overlay.png", _png(stickers_overlay))
         archive.writestr("gradient-background.png", _png(gradient_backdrop))
-        archive.writestr("gradient-preview.png", _png(gradient_composite))
         if ai_bg_source is not None:
             if ai_bg_source == bg_source:
-                ai_backdrop, ai_composite = active_backdrop, composite
+                ai_backdrop = active_backdrop
             else:
                 with Image.open(_bg_file(ai_bg_source[0], ai_bg_source[1])) as ai_img:
                     ai_backdrop = ImageOps.fit(ai_img.convert("RGB"), overlay.size, Image.Resampling.LANCZOS)
-                ai_composite = ai_backdrop.copy()
-                ai_composite.paste(overlay, mask=overlay.getchannel("A"))
             archive.writestr("ai-background.png", _png(ai_backdrop))
-            archive.writestr("ai-preview.png", _png(ai_composite))
     return Response(data.getvalue(), media_type="application/zip", headers={
         "Content-Disposition": f'attachment; filename="{style_id}-sticker-kit.zip"',
     })

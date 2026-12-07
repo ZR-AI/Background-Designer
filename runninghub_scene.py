@@ -15,6 +15,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageOps
 import requests
+from scipy import ndimage
 
 import live_materials
 import matte
@@ -69,6 +70,198 @@ def _neutral_backdrop(references):
     return "#FFFFFF", "均匀纯白影棚底 #FFFFFF"
 
 
+def _studio_plain_cutout(image):
+    """Fast CPU Lab-plane + gradient-barrier border-connected cutout for 3D sticker-showcase foregrounds.
+
+    Preserves light/cream 3D sticker arch backplates that salient-object models (like BiRefNet)
+    often mistake for studio wall background, while cleanly stripping studio floor shadows and
+    never touching interior product colors.
+    """
+    rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
+    h, w = rgb.shape[:2]
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+
+    ys, xs = np.mgrid[0:h, 0:w]
+    bmask = np.zeros((h, w), dtype=bool)
+    bmask[:10, :] = True
+    bmask[-10:, :] = True
+    bmask[:, :10] = True
+    bmask[:, -10:] = True
+
+    # Fit a smooth 2D studio backdrop surface (linear in x, quadratic in y) with
+    # 2-pass trimmed least squares to tolerate studio wall-to-floor lighting sweep.
+    by, bx = ys[bmask], xs[bmask]
+    xn = bx.astype(np.float32) / w
+    yn = by.astype(np.float32) / h
+    A = np.stack([np.ones_like(xn, dtype=np.float32), xn, yn, yn * yn], axis=1)
+    border_lab = lab[bmask]
+    inliers = np.ones(len(bx), dtype=bool)
+    coefs = []
+    resid = np.zeros(len(bx), dtype=np.float32)
+    for _ in range(2):
+        coefs = []
+        fitted = np.zeros_like(border_lab)
+        for c in range(3):
+            coef, _, _, _ = np.linalg.lstsq(A[inliers], border_lab[inliers, c], rcond=None)
+            coefs.append(coef)
+            fitted[:, c] = A @ coef
+        resid = np.linalg.norm(border_lab - fitted, axis=1)
+        inliers = resid < max(10.0, float(np.percentile(resid, 85)) + 3.0)
+    if float(np.percentile(resid, 75)) > 20.0:
+        raise OpenAISceneError("RunningHub 结果边框不够均匀，无法分离纯底贴片橱窗。")
+
+    xn_f = xs.astype(np.float32) / w
+    yn_f = ys.astype(np.float32) / h
+    bg_plane = np.zeros_like(lab)
+    for c, coef in enumerate(coefs):
+        bg_plane[..., c] = coef[0] + coef[1] * xn_f + coef[2] * yn_f + coef[3] * (yn_f * yn_f)
+
+    dist_plane = np.linalg.norm(lab - bg_plane, axis=2)
+    ab_dist = np.hypot(lab[..., 1] - bg_plane[..., 1], lab[..., 2] - bg_plane[..., 2])
+    l_diff = bg_plane[..., 0] - lab[..., 0]
+
+    lab_blur = cv2.GaussianBlur(lab, (3, 3), 0.8)
+    gx = np.sqrt(sum(cv2.Sobel(lab_blur[..., c], cv2.CV_32F, 1, 0, ksize=3) ** 2 for c in range(3)))
+    gy = np.sqrt(sum(cv2.Sobel(lab_blur[..., c], cv2.CV_32F, 0, 1, ksize=3) ** 2 for c in range(3)))
+    grad = np.hypot(gx, gy)
+
+    bg_cand = (
+        ((dist_plane < 15.0) & (grad < 28.0))
+        | ((ab_dist < 4.5) & (l_diff > -16.0) & (l_diff < 92.0) & (grad < 15.0))
+    )
+    _, labels = cv2.connectedComponents(bg_cand.astype(np.uint8), connectivity=8)
+    edge_ids = (
+        set(np.unique(labels[0, :]))
+        | set(np.unique(labels[-1, :]))
+        | set(np.unique(labels[:, 0]))
+        | set(np.unique(labels[:, -1]))
+    )
+    edge_ids.discard(0)
+    bg_mask = np.isin(labels, list(edge_ids))
+
+    for _ in range(3):
+        near = ndimage.binary_dilation(bg_mask, iterations=1)
+        peel = near & (~bg_mask) & (
+            ((dist_plane < 22.0) & (l_diff > -14.0))
+            | ((ab_dist < 5.5) & (l_diff > -12.0) & (l_diff < 85.0))
+        )
+        if not peel.any():
+            break
+        bg_mask |= peel
+
+    fg = ~bg_mask
+    fg = ndimage.binary_fill_holes(fg)
+    fg = ndimage.binary_opening(fg, structure=np.ones((3, 3)))
+    lab_fg, n = ndimage.label(fg)
+    if n > 1:
+        sizes = ndimage.sum(fg, lab_fg, range(1, n + 1))
+        keep = [i + 1 for i, sz in enumerate(sizes) if sz >= max(64.0, float(sizes.max()) * 0.015)]
+        fg = np.isin(lab_fg, keep)
+
+    fg_ratio = float(fg.mean())
+    if fg_ratio < 0.04 or fg_ratio > 0.90:
+        raise OpenAISceneError("RunningHub 纯底前景分离异常，正在重试或切换抠图方式。")
+
+    alpha = np.where(fg, 255, 0).astype(np.uint8)
+    alpha = cv2.GaussianBlur(alpha, (0, 0), 0.9)
+    return Image.fromarray(np.dstack([rgb, alpha]), "RGBA")
+
+
+def _top_studio_cutout(image):
+    """Top-border-only Lab-plane flood-fill cutout for full-bleed livestream tables.
+
+    Samples and floods strictly from the top studio backdrop above the counter & products,
+    so the full-width tabletop and front desk apron touching left, right, and bottom edges
+    remain 100% solid (alpha=255) with zero edge gaps or missing corners.
+    """
+    rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
+    h, w = rgb.shape[:2]
+    lab = cv2.cvtColor(rgb, cv2.COLOR_RGB2LAB).astype(np.float32)
+
+    ys, xs = np.mgrid[0:h, 0:w]
+    top_band = max(12, round(h * 0.02))
+    side_h = max(top_band, round(h * 0.22))
+    bmask = np.zeros((h, w), dtype=bool)
+    bmask[:top_band, :] = True
+    bmask[:side_h, :10] = True
+    bmask[:side_h, -10:] = True
+
+    by, bx = ys[bmask], xs[bmask]
+    xn = bx.astype(np.float32) / w
+    yn = by.astype(np.float32) / h
+    A = np.stack([np.ones_like(xn, dtype=np.float32), xn, yn], axis=1)
+    border_lab = lab[bmask]
+    inliers = np.ones(len(bx), dtype=bool)
+    coefs = []
+    resid = np.zeros(len(bx), dtype=np.float32)
+    for _ in range(2):
+        coefs = []
+        fitted = np.zeros_like(border_lab)
+        for c in range(3):
+            coef, _, _, _ = np.linalg.lstsq(A[inliers], border_lab[inliers, c], rcond=None)
+            coefs.append(coef)
+            fitted[:, c] = A @ coef
+        resid = np.linalg.norm(border_lab - fitted, axis=1)
+        inliers = resid < max(10.0, float(np.percentile(resid, 85)) + 3.0)
+    if float(np.percentile(resid, 75)) > 20.0:
+        raise OpenAISceneError("RunningHub 桌台图顶部背景不够均匀，无法精准分离。")
+
+    xn_f = xs.astype(np.float32) / w
+    yn_f = ys.astype(np.float32) / h
+    bg_plane = np.zeros_like(lab)
+    for c, coef in enumerate(coefs):
+        bg_plane[..., c] = coef[0] + coef[1] * xn_f + coef[2] * yn_f
+
+    dist_plane = np.linalg.norm(lab - bg_plane, axis=2)
+    ab_dist = np.hypot(lab[..., 1] - bg_plane[..., 1], lab[..., 2] - bg_plane[..., 2])
+    l_diff = bg_plane[..., 0] - lab[..., 0]
+
+    lab_blur = cv2.GaussianBlur(lab, (3, 3), 0.8)
+    gx = np.sqrt(sum(cv2.Sobel(lab_blur[..., c], cv2.CV_32F, 1, 0, ksize=3) ** 2 for c in range(3)))
+    gy = np.sqrt(sum(cv2.Sobel(lab_blur[..., c], cv2.CV_32F, 0, 1, ksize=3) ** 2 for c in range(3)))
+    grad = np.hypot(gx, gy)
+
+    bg_cand = (
+        ((dist_plane < 16.0) & (grad < 28.0))
+        | ((ab_dist < 4.8) & (l_diff > -40.0) & (l_diff < 95.0) & (grad < 16.0))
+    )
+    _, labels = cv2.connectedComponents(bg_cand.astype(np.uint8), connectivity=8)
+    # Seed strictly from the top border so the full-width counter below is never entered from bottom/sides.
+    top_ids = set(int(v) for v in np.unique(labels[0, :]))
+    top_ids.discard(0)
+    bg_mask = np.isin(labels, list(top_ids))
+
+    for _ in range(3):
+        near = ndimage.binary_dilation(bg_mask, iterations=1)
+        peel = near & (~bg_mask) & (
+            ((dist_plane < 24.0) & (l_diff > -35.0))
+            | ((ab_dist < 5.5) & (l_diff > -35.0) & (l_diff < 85.0))
+        )
+        if not peel.any():
+            break
+        bg_mask |= peel
+
+    fg = ~bg_mask
+    fg = ndimage.binary_fill_holes(fg)
+    fg = ndimage.binary_opening(fg, structure=np.ones((3, 3)))
+    lab_fg, n = ndimage.label(fg)
+    if n > 1:
+        sizes = ndimage.sum(fg, lab_fg, range(1, n + 1))
+        keep = [i + 1 for i, sz in enumerate(sizes) if sz >= max(64.0, float(sizes.max()) * 0.015)]
+        fg = np.isin(lab_fg, keep)
+
+    fg_ratio = float(fg.mean())
+    bottom_solid = float(fg[-3:, :].mean())
+    if fg_ratio < 0.12 or fg_ratio > 0.90 or bottom_solid < 0.80:
+        raise OpenAISceneError("RunningHub 全宽桌台分离异常或底边未铺满，正在重试。")
+
+    alpha = np.where(fg, 255, 0).astype(np.uint8)
+    alpha = cv2.GaussianBlur(alpha, (0, 0), 0.9)
+    # Keep bottom-most and side-lower solid desk edges crisp without feather fade
+    alpha[-2:, :] = np.where(fg[-2:, :], 255, alpha[-2:, :])
+    return Image.fromarray(np.dstack([rgb, alpha]), "RGBA")
+
+
 def _birefnet_cutout(image, *, despill_hex=None):
     """Run local BiRefNet in an on-demand subprocess so GPU VRAM is freed immediately."""
     py = os.environ.get("BREFNET_PY", "").strip()
@@ -80,7 +273,10 @@ def _birefnet_cutout(image, *, despill_hex=None):
         cmd = [py, script, str(src), str(dst), "--mode", "foreground", "--no-crop"]
         if despill_hex:
             cmd.extend(["--despill", despill_hex])
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        env = os.environ.copy()
+        if env.get("BREFNET_DEVICE", "auto").strip().lower() == "cpu":
+            env["CUDA_VISIBLE_DEVICES"] = ""
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=240, env=env)
         if res.returncode != 0 or not dst.is_file():
             detail = (res.stderr or res.stdout or "").strip()[-180:]
             raise OpenAISceneError(f"本机 BiRefNet 语义抠图失败：{detail or '无输出'}")
@@ -459,7 +655,46 @@ def _quad_sticker_guide(size, color):
         return buffer.getvalue(), "image/png"
 
 
-def _studio_neutral_prompt(prompt, bg_hex, bg_label):
+def full_table_guide(size=(1024, 1024), palette=(), bg_hex="#7A8088"):
+    """Build a strictly straight-on (0-degree horizontal) 1:1 broadcast counter geometric guide."""
+    width, height = size
+    canvas = Image.new("RGB", (width, height), bg_hex)
+    draw = ImageDraw.Draw(canvas)
+
+    def _blend(hex_color, target_rgb, ratio):
+        try:
+            r, g, b = ImageColor.getrgb(hex_color)
+        except ValueError:
+            r, g, b = target_rgb
+        return (
+            round(r * (1 - ratio) + target_rgb[0] * ratio),
+            round(g * (1 - ratio) + target_rgb[1] * ratio),
+            round(b * (1 - ratio) + target_rgb[2] * ratio),
+        )
+
+    swatch = palette[0] if len(palette) >= 1 else "#E8E2D8"
+    accent = palette[1] if len(palette) >= 2 else swatch
+    top_rgb = _blend(swatch, (248, 246, 242), 0.78)
+    lip_rgb = _blend(swatch, (212, 206, 198), 0.72)
+    front_rgb = _blend(accent, (232, 227, 220), 0.68)
+    shadow_rgb = _blend(accent, (186, 180, 172), 0.74)
+
+    y_back = round(height * 0.54)
+    y_front = round(height * 0.65)
+    y_lip = round(height * 0.668)
+    # 0-degree strictly horizontal tabletop + thin bevel lip + tall flat vertical front fascia
+    draw.rectangle((0, y_back, width, y_front), fill=top_rgb)
+    draw.rectangle((0, y_front, width, y_lip), fill=lip_rgb)
+    draw.rectangle((0, y_lip, width, height), fill=front_rgb)
+    draw.line([(0, y_back), (width, y_back)], fill=lip_rgb, width=max(2, round(height * 0.002)))
+    draw.line([(0, y_lip), (width, y_lip)], fill=shadow_rgb, width=max(2, round(height * 0.003)))
+
+    with BytesIO() as buffer:
+        canvas.save(buffer, "PNG")
+        return buffer.getvalue(), "image/png"
+
+
+def _studio_neutral_prompt(prompt, bg_hex, bg_label, *, sticker_style_ref=False, full_bleed_bottom=False):
     cleaned = prompt
     for old, new in (
         ("所有物体之外为真正的透明区域（alpha=0）", f"所有物体之外全部为平整干净的{bg_label}"),
@@ -471,13 +706,36 @@ def _studio_neutral_prompt(prompt, bg_hex, bg_label):
     ):
         cleaned = cleaned.replace(old, new)
     cleaned = re.sub(r"无实色底[、，,]?|[、，,]无实色底", "", cleaned)
+    if full_bleed_bottom:
+        return (
+            f"【绝对正视图 0° 水平直播桌台硬性要求】1:1 正方形构图，镜头 100% 正对桌台正前方平视拍摄（严格一点正视透视，0 度完全水平）。"
+            "最后一张输入图是正视全宽水平桌台的几何位置模板：严格保持模板中桌面的后缘横线、前缘横线与画布底边 100% 水平平行（左端与右端高度完全一致），"
+            "绝对禁止任何 30°/45° 斜拍、侧拍视角、斜向桌边或高低倾斜的桌台！"
+            "画面下半部分约 46%~54% 是高大稳重、横贯整幅画布的平直直播展示桌台（含水平桌面与平整竖直正面柜体，适配坐姿主播/数字人），"
+            "台面与正面柜体必须 100% 无缝顶满画布最左边缘、最右边缘与最底边缘，左右和底边零空隙、不画桌腿、不做圆角内缩底座。"
+            "【多件横向桌面陈列硬性要求】严禁只在桌子正中间孤零零摆 1 件商品！必须将多件商品（单图商品自然摆 3~5 件同款，多图商品则全部摆开）沿水平桌面的左、中、右大范围横向铺开陈列（覆盖桌面约 70%~85% 宽度，前后略错落、主次分组，占画面中段约 20%~26% 高度），"
+            "桌面上只直接摆放商品本体，严禁在商品背后额外加画框、拱形框或立体背板。"
+            f"商品与桌台之上的整个最上方区域（约占画布顶部 22%~30%）必须为完全平整、单一均匀的{bg_label}，一路铺满顶部边缘与左右上角，无渐变、无墙面装饰、无光斑、无暗角、无人物与手部。"
+            "赋予桌台细腻高级的真实商业材质（与本套配色协调），桌台正面保持纯净平整，严禁印任何品牌 Logo、汉字、英文、数字标号或贴纸；严格忠实保留每件商品原本的色彩、材质与包装标识。\n"
+            + cleaned
+        )
+    if sticker_style_ref:
+        ref_rule = (
+            "最后一张输入图是本套直播贴片的视觉风格参考：请严格沿用它的 3D 立体边框造型、材质质感、高光细节、主辅配色与少量边角装饰母题，"
+            "将商品主体与同款无字 3D 立体贴片背框/橱窗底座融合成一件完整高级的电商立体商品贴片组件；"
+            "严禁在背框、底座或任何位置绘制文字、汉字、英文、数字、价格标签、优惠券或 GO 按钮图标。"
+        )
+    else:
+        ref_rule = (
+            "最后一张背景参考图仅用于匹配整体氛围和主光方向，严禁把参考图的渐变背景、标题、光斑或边缘装饰画进本图。"
+        )
     return (
         f"【干净纯底棚拍硬性要求】画布主体以外的全部背景必须为完全平整、单一均匀的{bg_label}，"
         "一路铺满画布四边和四个角落，无渐变、无暗角、无舞台地面、无墙地接缝、无落到背景上的重阴影或暖光斑、无棋盘格。"
-        "最后一张背景参考图仅用于匹配整体氛围和主光方向，严禁把参考图的渐变背景、标题、光斑或边缘装饰画进本图。"
-        "整组商品主体（及提示词明确要求的配套陈列道具；若要求无展台/无道具则只画商品本体）完整居中，"
-        f"四周留出充足的 {bg_hex} 纯色边距，任何挂架/横杆/支架/物体都不得顶到或截断于画布左右边缘；"
-        "严格忠实保留每件商品原本的色彩、饱和度与材质纹理。\n"
+        f"{ref_rule}"
+        "整组主体（立体贴片橱窗背框与商品）完整居中，"
+        f"四周留出充足的 {bg_hex} 纯色边距，任何背框/底座/挂架/物体都不得顶到或截断于画布四边；"
+        "严格忠实保留每件商品原本的色彩、饱和度、包装标识与材质纹理。\n"
         + cleaned
     )
 
@@ -485,25 +743,32 @@ def _studio_neutral_prompt(prompt, bg_hex, bg_label):
 def render(
     prompt, size, *, references=(), cutout=False, palette=(),
     diagnostic_path=None, kind=None, retries=1, allow_bottom_touch=None,
+    sticker_style_ref=False, full_bleed_bottom=False,
 ):
-    use_birefnet = (
-        cutout
-        and kind in ("foreground", "foreground_square", "foreground_ground")
-        and birefnet_ready()
-    )
-    color = None if use_birefnet else (_screen(references, palette) if cutout else None)
+    is_table = cutout and (kind == "foreground_table" or full_bleed_bottom)
+    is_fg = cutout and kind in ("foreground", "foreground_square", "foreground_ground", "foreground_table")
+    use_studio_plain = is_fg and (not is_table) and sticker_style_ref
+    use_birefnet = is_fg and (not is_table) and (not use_studio_plain) and birefnet_ready()
+    use_neutral = is_table or use_studio_plain or use_birefnet
+    color = None if use_neutral else (_screen(references, palette) if cutout else None)
     if cutout and kind == "foreground" and size[1] > size[0]:
         render_size = (1536, 1024)
-    elif cutout and kind in ("foreground_square", "foreground_ground"):
+    elif cutout and kind in ("foreground_square", "foreground_ground", "foreground_table"):
         render_size = (1280, 1280)
     else:
         render_size = size
     render_refs = list(references)
     if color and kind == "stickers":
         render_refs = [_quad_sticker_guide(render_size, color), *render_refs]
-    if use_birefnet:
+    if is_table:
+        bg_hex, bg_label = "#7A8088", "均匀中性灰影棚底 #7A8088"
+        final_prompt = _studio_neutral_prompt(prompt, bg_hex, bg_label, full_bleed_bottom=True)
+    elif use_studio_plain:
+        bg_hex, bg_label = "#7A8088", "均匀中性灰影棚底 #7A8088"
+        final_prompt = _studio_neutral_prompt(prompt, bg_hex, bg_label, sticker_style_ref=True)
+    elif use_birefnet:
         bg_hex, bg_label = _neutral_backdrop(references)
-        final_prompt = _studio_neutral_prompt(prompt, bg_hex, bg_label)
+        final_prompt = _studio_neutral_prompt(prompt, bg_hex, bg_label, sticker_style_ref=False)
     elif color:
         final_prompt = _chroma_prompt(prompt, color, kind=kind)
     else:
@@ -512,8 +777,8 @@ def render(
         diag = Path(diagnostic_path)
         diag.parent.mkdir(parents=True, exist_ok=True)
         diag.with_name(f"{diag.stem}_prompt.txt").write_text(final_prompt, encoding="utf-8")
-    attempts = (1 + max(0, int(retries))) if (use_birefnet or color) else 1
-    bottom_touch = (kind in ("foreground", "foreground_ground")) if allow_bottom_touch is None else bool(allow_bottom_touch)
+    attempts = (1 + max(0, int(retries))) if (use_neutral or color) else 1
+    bottom_touch = (kind in ("foreground", "foreground_ground", "foreground_table")) if allow_bottom_touch is None else bool(allow_bottom_touch)
     last_error = None
     for attempt in range(1, attempts + 1):
         attempt_diag = None
@@ -521,9 +786,23 @@ def render(
             diag = Path(diagnostic_path)
             attempt_diag = diag if attempt == 1 else diag.with_name(f"{diag.stem}_retry{attempt}{diag.suffix}")
         image = _execute(final_prompt, render_size, render_refs, diagnostic_path=attempt_diag)
-        if not use_birefnet and not color:
+        if not use_neutral and not color:
             return image
         try:
+            if is_table:
+                try:
+                    return _top_studio_cutout(image)
+                except OpenAISceneError:
+                    if birefnet_ready():
+                        return _birefnet_cutout(image)
+                    raise
+            if use_studio_plain:
+                try:
+                    return _studio_plain_cutout(image)
+                except OpenAISceneError:
+                    if birefnet_ready():
+                        return _birefnet_cutout(image)
+                    raise
             if use_birefnet:
                 return _birefnet_cutout(image)
             return _transparent(image, color, allow_bottom_touch=bottom_touch)

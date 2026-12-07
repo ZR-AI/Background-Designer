@@ -225,8 +225,8 @@
     </div>
     <div class="run-options">
       <select id="kitCount" aria-label="单次生成数量" disabled>
-        <option value="3" selected>生成 3 套</option>
-        <option value="1">生成 1 套</option>
+        <option value="1" selected>生成 1 套</option>
+        <option value="3">生成 3 套</option>
       </select>
       <button id="run" type="button" class="primary" disabled>运行生成</button>
     </div>
@@ -246,18 +246,19 @@
         <span>同时生成 AI 场景底板</span>
       </label>
       <label id="includeForegroundWrap" class="product-backdrop-chk" hidden
-        title="按商品材质与尺寸智能生成透明商品前景（支持悬挂、落地大件、篮筐软陈列、纯商品无展台及桌面展台）">
+        title="按商品品类与本套贴片风格生成透明商品前景（支持贴片橱窗、全宽直播桌台及手动纯商品）">
         <input id="includeForeground" type="checkbox" checked>
         <span>同时生成商品前景</span>
       </label>
       <select id="displayLayout" class="layout-select" aria-label="商品前景陈列方式" hidden>
-        <option value="auto" selected>陈列：AI 智能匹配（推荐）</option>
-        <option value="hanging">陈列：自然悬挂展示（布艺/服饰/挂件）</option>
-        <option value="floor_ground">陈列：落地直立展示（大件/家电/整箱）</option>
-        <option value="basket_drape">陈列：篮筐/托盘软陈列（毛巾/零食/生鲜）</option>
-        <option value="floating_clean">陈列：纯商品无展台（自由百搭）</option>
-        <option value="tiered">陈列：阶梯错层展台（瓶罐/礼盒/小件）</option>
-        <option value="fan">陈列：扇形台面展台（多色小件）</option>
+        <option value="full_table" selected>陈列：全宽直播桌台（占满底部无空隙）</option>
+        <option value="auto">陈列：AI 智能匹配（贴片橱窗）</option>
+        <option value="hanging">陈列：贴片橱窗 · 自然悬挂（布艺/服饰）</option>
+        <option value="tiered">陈列：贴片橱窗 · 阶梯错层（瓶罐/礼盒/小件）</option>
+        <option value="basket_drape">陈列：贴片橱窗 · 篮筐软陈列（毛巾/零食）</option>
+        <option value="fan">陈列：贴片橱窗 · 扇形展开（多色小件）</option>
+        <option value="floor_ground">陈列：贴片橱窗 · 落地大件（家电/整箱）</option>
+        <option value="floating_clean">陈列：纯商品无展台（仅手动可选）</option>
       </select>
       <button id="clearProduct" type="button" class="product-clear" hidden>清空商品图</button>
     </div>

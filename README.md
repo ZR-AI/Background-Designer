@@ -80,11 +80,11 @@
 </div>
 
 ZIP 导出包内包含：
-- `ai-background.png` / `ai-preview.png`：AI 场景底板与对应 1440×2560 合成整图
-- `gradient-background.png` / `gradient-preview.png`：配套渐变底板与合成整图
-- `overlay.png` / `white-preview.png`：全透明前景叠加层与白底校对图
+- `ai-background.png`：AI 场景纯底板（1440×2560，含 AI 底板时提供）
+- `gradient-background.png`：配套渐变纯底板（1440×2560）
+- `overlay.png`：含贴片与商品前景的全透明整图叠加层（1440×2560）
+- `stickers-overlay.png`：仅含贴片、不含商品前景的全透明整图叠加层（1440×2560）
 - `components/`：含当前排版文案的独立透明组件 PNG（含 `scene_fg.png` 透明商品前景）
-- `blank-components/`：无字原始透明贴片底板 PNG，方便二次精修
 
 ---
 

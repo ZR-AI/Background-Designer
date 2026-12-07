@@ -14,24 +14,71 @@ WEIGHT = os.environ.get(
     os.path.join(os.path.dirname(os.path.abspath(__file__)), "models", "BiRefNet-general-epoch_244.pth"))
 _ENGINE = None
 
+_MIN_CUDA_FREE_BYTES = int(os.environ.get("BREFNET_MIN_CUDA_GB", "6")) * 1024 * 1024 * 1024
+
+
+def _pick_device():
+    pref = os.environ.get("BREFNET_DEVICE", "auto").strip().lower()
+    if pref == "cpu":
+        return "cpu"
+    if not torch.cuda.is_available():
+        return "cpu"
+    if pref == "cuda":
+        return "cuda"
+    try:
+        free_bytes, _ = torch.cuda.mem_get_info()
+        if free_bytes >= _MIN_CUDA_FREE_BYTES:
+            return "cuda"
+    except Exception:
+        pass
+    return "cpu"
+
+
 def engine():
     global _ENGINE
     if _ENGINE is None:
+        dev = _pick_device()
         m = BiRefNet(bb_pretrained=False)
-        dev = "cuda" if torch.cuda.is_available() else "cpu"
-        m.to(dev).eval()
         sd = check_state_dict(torch.load(WEIGHT, map_location="cpu"))
         m.load_state_dict(sd)
+        try:
+            m.to(dev).eval()
+        except RuntimeError as err:
+            if dev == "cuda" and "out of memory" in str(err).lower():
+                torch.cuda.empty_cache()
+                dev = "cpu"
+                m.to(dev).eval()
+            else:
+                raise
         _ENGINE = (m, dev)
     return _ENGINE
 
-def matte(src, dst, size=1024):
+
+def _infer_mask(im, size=1024):
+    global _ENGINE
     m, dev = engine()
-    im = Image.open(src).convert("RGB")
     tf = transforms.Compose([transforms.Resize((size, size)), transforms.ToTensor(),
                              transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])])
-    with torch.no_grad():
-        pred = m(tf(im).unsqueeze(0).to(dev))[-1].sigmoid().cpu()[0, 0].numpy()
+    tensor = tf(im).unsqueeze(0)
+    try:
+        with torch.no_grad():
+            pred = m(tensor.to(dev))[-1].sigmoid().cpu()[0, 0].numpy()
+    except RuntimeError as err:
+        if dev == "cuda" and "out of memory" in str(err).lower():
+            torch.cuda.empty_cache()
+            dev = "cpu"
+            m = m.to(dev).eval()
+            _ENGINE = (m, dev)
+            with torch.no_grad():
+                pred = m(tensor)[-1].sigmoid().cpu()[0, 0].numpy()
+        else:
+            raise
+    return pred
+
+
+def matte(src, dst, size=1024):
+    im = Image.open(src).convert("RGB")
+    pred = _infer_mask(im, size=size)
     alpha = Image.fromarray((np.clip(pred, 0, 1) * 255).astype(np.uint8)).resize(im.size, Image.LANCZOS)
     out = im.convert("RGBA"); out.putalpha(alpha)
     # 抹掉原图上的大字号文字（宣传海报标题），避免带进抠图
@@ -135,12 +182,8 @@ def _outer_despill(rgba, color_hex):
 def matte_foreground(src, dst, size=1024, *, despill_hex=None, crop=True):
     """Lossless semantic matting for product foregrounds (no OCR erase, no thin-tip chopping)."""
     from scipy import ndimage
-    m, dev = engine()
     im = Image.open(src).convert("RGB")
-    tf = transforms.Compose([transforms.Resize((size, size)), transforms.ToTensor(),
-                             transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225])])
-    with torch.no_grad():
-        pred = m(tf(im).unsqueeze(0).to(dev))[-1].sigmoid().cpu()[0, 0].numpy()
+    pred = _infer_mask(im, size=size)
     alpha_im = Image.fromarray((np.clip(pred, 0, 1) * 255).astype(np.uint8)).resize(im.size, Image.LANCZOS)
     alpha = np.asarray(alpha_im).copy()
     # Suppress faint background haze without harming soft anti-aliased edges
