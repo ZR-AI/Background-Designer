@@ -54,6 +54,19 @@
   .side-group-head select { padding: 4px 7px; border: 1px solid var(--line); border-radius: 6px;
     background: var(--surface); color: var(--ink); font-size: 12px; }
   .side-group .field label { font-size: 11.5px; color: var(--muted); }
+  .batch-card { margin-top: 9px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface); display: flex; flex-direction: column; gap: 6px; }
+  .batch-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; }
+  .batch-card-title { font-weight: 650; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .batch-card-right { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .batch-card-status { font-size: 11px; padding: 2px 6px; border-radius: 999px; background: var(--paper); color: var(--muted); }
+  .batch-card-status[data-state="queued"] { background: #f3efe2; color: #7a5a18; }
+  .batch-card-status[data-state="running"] { background: #e8f0e6; color: var(--accent); font-weight: 600; }
+  .batch-card-status[data-state="done"] { background: #e6f3ea; color: #2b6e44; }
+  .batch-card-status[data-state="error"], .batch-card-status[data-state="interrupted"] { background: #f9ebe7; color: #933722; }
+  .batch-dismiss { border: none; background: transparent; color: var(--muted); padding: 0 4px; font-size: 14px; line-height: 1; cursor: pointer; }
+  .batch-dismiss:hover { color: var(--ink); }
+  .batch-card-kits { display: flex; flex-direction: column; gap: 5px; }
   .product-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 11px 14px;
     margin: -10px 0 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .product-upload-area { display: flex; align-items: center; gap: 10px; flex: 1 1 360px; min-width: 0; flex-wrap: wrap; }
@@ -297,8 +310,8 @@
       <div id="libraryKits"></div>
       <p class="hint" id="libraryNotice" role="status">正在读取素材库…</p>
       <section id="batchStatus" aria-labelledby="batchTitle" hidden>
-        <h2 id="batchTitle">本批生成</h2>
-        <p class="hint" id="progress" role="status">每批包含三套素材</p>
+        <h2 id="batchTitle">我的任务队列</h2>
+        <p class="hint" id="progress" role="status">支持连续上传并同时提交多个任务</p>
         <div id="kits"></div>
       </section>
       <p class="hint" id="notice" role="alert" hidden></p>
@@ -367,22 +380,55 @@
   const controls = ["downloadZip", "downloadGradient", "downloadOverlay"].map($);
   const state = { job: null, selected: null, drafts: new Map(), library: [], scenes: [], filter: "product",
     libraryStatus: "loading", libraryRequest: null, followBatch: false, renderRequest: null, renderTimer: null,
-    previewUrl: null, config: null, busy: false, downloading: false,
+    previewUrl: null, config: null, submitting: false, downloading: false,
     productUpload: null, uploadingProduct: false,
+    activeJobs: new Map(), pollTimer: null, polling: false,
     layers: [], activeLayer: null, translating: false, translateRequest: null };
   const params = new URLSearchParams(location.search);
   const resume = params.get("batch");
   const selectedKitKey = "sticker-studio-selected";
   const typographyKey = "sticker-studio-typography";
   const activeBatchKey = "sticker-studio-active-batch";
-  const saveActiveBatch = id => {
+  const activeBatchesKey = "sticker-studio-active-batches";
+  const clientIdKey = "sticker-studio-client-id";
+  const getClientId = () => {
     try {
-      if (id) localStorage.setItem(activeBatchKey, id);
-      else localStorage.removeItem(activeBatchKey);
-    } catch {}
+      let cid = localStorage.getItem(clientIdKey);
+      if (!cid || !/^[0-9A-Za-z_-]{8,64}$/.test(cid)) {
+        const bytes = new Uint8Array(12);
+        crypto.getRandomValues(bytes);
+        cid = "cli_" + Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+        localStorage.setItem(clientIdKey, cid);
+      }
+      return cid;
+    } catch {
+      return "cli_ephemeral_session";
+    }
   };
-  const getActiveBatch = () => {
-    try { return localStorage.getItem(activeBatchKey); } catch { return null; }
+  const getActiveBatches = () => {
+    const ids = [];
+    try {
+      const raw = JSON.parse(localStorage.getItem(activeBatchesKey) || "[]");
+      if (Array.isArray(raw)) {
+        for (const id of raw) {
+          if (typeof id === "string" && /^[0-9a-f]{32}$/.test(id) && !ids.includes(id)) ids.push(id);
+        }
+      }
+      const legacy = localStorage.getItem(activeBatchKey);
+      if (legacy && /^[0-9a-f]{32}$/.test(legacy) && !ids.includes(legacy)) {
+        ids.push(legacy);
+        localStorage.removeItem(activeBatchKey);
+      }
+    } catch {}
+    return ids;
+  };
+  const saveActiveBatches = ids => {
+    try {
+      const clean = Array.from(new Set((ids || []).filter(id => /^[0-9a-f]{32}$/.test(id))));
+      if (clean.length) localStorage.setItem(activeBatchesKey, JSON.stringify(clean));
+      else localStorage.removeItem(activeBatchesKey);
+      localStorage.removeItem(activeBatchKey);
+    } catch {}
   };
   const kitKey = kit => kit ? kit.batch_id + "/" + kit.id : "";
   const allLibraryItems = () => [...state.library, ...state.scenes];
@@ -638,7 +684,7 @@
   function updateControls() {
     const ready = Boolean(state.config?.providers?.runninghub);
     const hasProduct = Boolean(state.productUpload?.upload_id);
-    const locked = !state.config || state.busy || state.uploadingProduct;
+    const locked = !state.config || state.submitting || state.uploadingProduct;
     $("leftRows").disabled = locked;
     $("rightRows").disabled = locked;
     $("kitCount").disabled = locked;
@@ -649,9 +695,9 @@
     $("clearProduct").disabled = locked;
     $("styleNote").disabled = locked;
     $("run").disabled = locked || !ready;
-    $("run").textContent = state.busy ? "正在运行…"
+    $("run").textContent = state.submitting ? "正在提交…"
       : hasProduct ? "按商品定制生成"
-      : state.job ? "重新运行" : "运行生成";
+      : "运行生成";
     const currentDraft = state.selected ? kitDraft(state.selected.batch_id, state.selected.id) : null;
     $("fields").disabled = !state.selected || state.translating;
     $("componentFields").disabled = !state.selected;
@@ -1598,101 +1644,213 @@
     };
   });
 
-  function updateBatch(job) {
-    const before = state.job;
-    state.job = job;
-    state.busy = job.status === "running";
-    if (job.source !== "example") {
-      if (state.busy) saveActiveBatch(job.id);
-      else if (getActiveBatch() === job.id) saveActiveBatch(null);
+  function isBatchActive(job) {
+    return job && (job.status === "running" || job.status === "queued");
+  }
+
+  function persistActiveBatchIds() {
+    const activeIds = [];
+    for (const [id, job] of state.activeJobs.entries()) {
+      if (isBatchActive(job)) activeIds.push(id);
     }
-    const kits = job.kits.map(kit => ({
-      ...kit, batch_id: job.id, source: job.source,
-      mode: job.mode || "random", product_name: job.product_name || "",
-      background_url: kit.background_url || "", has_ai_backdrop: Boolean(kit.has_ai_backdrop),
-      foreground_url: kit.foreground_url || "", has_foreground: Boolean(kit.has_foreground),
-      foreground_mode: kit.foreground_mode || "", foreground_mode_label: kit.foreground_mode_label || "",
-    }));
-    const ready = kits.filter(kit => kit.status === "done");
-    $("batchStatus").hidden = job.source === "example";
-    if (before?.status !== job.status || JSON.stringify(before?.kits) !== JSON.stringify(job.kits)) {
-      const list = kits.map(kit => {
-        const ready = kit.status === "done";
-        const card = document.createElement(ready ? "button" : "div");
-        const title = document.createElement("b");
+    saveActiveBatches(activeIds);
+  }
+
+  function renderBatchQueue() {
+    const entries = Array.from(state.activeJobs.values())
+      .sort((a, b) => (b.created || 0) - (a.created || 0));
+    $("batchStatus").hidden = !entries.length;
+    if (!entries.length) {
+      $("kits").replaceChildren();
+      return;
+    }
+    const runningList = entries.filter(j => j.status === "running");
+    const queuedList = entries.filter(j => j.status === "queued");
+    const activeCount = runningList.length + queuedList.length;
+    $("progress").textContent = activeCount
+      ? `进行中 ${runningList.length} 个${queuedList.length ? ` · 排队 ${queuedList.length} 个` : ""}（可随时继续上传并提交新任务）`
+      : `近期 ${entries.length} 个任务已结束`;
+
+    const cards = entries.map(job => {
+      const wrap = document.createElement("div");
+      wrap.className = "batch-card";
+      const head = document.createElement("div");
+      head.className = "batch-card-head";
+      const title = document.createElement("span");
+      title.className = "batch-card-title";
+      const modeText = job.mode === "product" ? (job.product_name || "商品定制") : "随机素材";
+      title.textContent = `${modeText} · ${job.kits?.length || job.count || 1} 套`;
+      title.title = title.textContent;
+
+      const right = document.createElement("span");
+      right.className = "batch-card-right";
+      const badge = document.createElement("span");
+      badge.className = "batch-card-status";
+      badge.dataset.state = job.status;
+      const doneCount = (job.kits || []).filter(k => k.status === "done").length;
+      const totalCount = (job.kits || []).length || job.count || 1;
+      if (job.status === "queued") {
+        badge.textContent = job.queue_position > 0 ? `排队中 · 第 ${job.queue_position} 位` : "排队等待中…";
+      } else if (job.status === "running") {
+        badge.textContent = job.phase === "planning" ? "DeepSeek 规划中…" : `生图中 ${doneCount}/${totalCount}`;
+      } else if (job.status === "done") {
+        badge.textContent = `已完成 ${doneCount}/${totalCount}`;
+      } else if (job.status === "interrupted") {
+        badge.textContent = "已中断";
+      } else {
+        badge.textContent = "失败";
+      }
+      right.append(badge);
+
+      if (!isBatchActive(job)) {
+        const dismiss = document.createElement("button");
+        dismiss.type = "button";
+        dismiss.className = "batch-dismiss";
+        dismiss.textContent = "×";
+        dismiss.title = "关闭此任务记录";
+        dismiss.onclick = () => {
+          state.activeJobs.delete(job.id);
+          renderBatchQueue();
+        };
+        right.append(dismiss);
+      }
+      head.append(title, right);
+
+      const kitsWrap = document.createElement("div");
+      kitsWrap.className = "batch-card-kits";
+      const kits = (job.kits || []).map(kit => ({
+        ...kit, batch_id: job.id, source: job.source || "runninghub",
+        mode: job.mode || "random", product_name: job.product_name || "",
+        background_url: kit.background_url || "", has_ai_backdrop: Boolean(kit.has_ai_backdrop),
+        foreground_url: kit.foreground_url || "", has_foreground: Boolean(kit.has_foreground),
+        foreground_mode: kit.foreground_mode || "", foreground_mode_label: kit.foreground_mode_label || "",
+      }));
+      for (const kit of kits) {
+        const isReady = kit.status === "done";
+        const card = document.createElement(isReady ? "button" : "div");
+        const kTitle = document.createElement("b");
         const caption = document.createElement("small");
-        const labels = { queued: "等待生成", running: "生成中…", done: "已就绪", error: kit.error };
+        const labels = {
+          queued: job.status === "queued" ? "排队等候" : "等待生成",
+          running: "生成中…",
+          done: "已就绪",
+          error: kit.error || "生成失败",
+        };
         card.className = "batch-kit";
         card.dataset.status = kit.status;
-        if (ready) {
+        if (isReady) {
           card.type = "button";
           card.dataset.kit = kitKey(kit);
           card.setAttribute("aria-pressed", String(kitKey(state.selected) === kitKey(kit)));
           card.onclick = () => selectKit(kit);
         }
-        title.textContent = kit.name;
+        kTitle.textContent = kit.name || kit.id;
         caption.textContent = job.status === "interrupted" && ["queued", "running"].includes(kit.status)
-          ? "未完成" : labels[kit.status];
-        card.append(title, caption);
-        return card;
-      });
-      $("kits").replaceChildren(...list);
-    }
-    const previousReady = before?.id === job.id ? before.kits.filter(kit => kit.status === "done").length : 0;
-    if (job.source !== "example" && ready.length > previousReady) loadLibrary();
-    if (ready.length && (!state.selected || state.followBatch)) {
-      const preferred = params.get("kit") || lastSelected();
-      selectKit(ready.find(kit => kitKey(kit) === preferred) || ready[0]);
-    }
-    $("progress").textContent = state.busy && job.phase === "planning"
-      ? (job.mode === "product"
-        ? (job.source === "runninghub" ? "DeepSeek 正在分析商品图并设计贴片风格…" : "GPT 正在分析商品图并设计贴片风格…")
-        : (job.source === "runninghub" ? "DeepSeek 正在设计本批风格…" : "GPT 正在设计本批风格…"))
-      : "已就绪 " + ready.length + " / " + job.kits.length + " 套";
-    message("notice", job.status === "interrupted" ? "本批生成已中断。可以编辑已就绪的素材，或重新运行。" :
-      job.status === "error" ? "本批生成失败，请查看每套素材的错误信息。" : "");
-    if (before?.status === "running" && job.status !== "running") loadPoints();
-    updateControls();
+          ? "未完成" : (labels[kit.status] || kit.status);
+        card.append(kTitle, caption);
+        kitsWrap.append(card);
+      }
+      wrap.append(head, kitsWrap);
+      return wrap;
+    });
+    $("kits").replaceChildren(...cards);
   }
 
-  async function poll(id) {
-    let failures = 0;
-    while (true) {
-      try {
-        const response = await fetch(path + "/jobs/" + id, { cache: "no-store" });
-        if (response.status === 404) {
-          if (getActiveBatch() === id) saveActiveBatch(null);
-          message("notice", "找不到这批素材，可以重新运行。");
-          break;
-        }
-        if (!response.ok) throw new Error();
-        const job = await response.json();
-        failures = 0;
-        updateBatch(job);
-        if (!state.busy) return;
-      } catch {
-        failures += 1;
-        message("notice", failures >= 4 ? "暂时无法读取进度。刷新页面可重试。" : "正在重连以读取生成进度…");
-        if (failures >= 4) break;
-      }
-      await new Promise(resolve => setTimeout(resolve, 1500));
+  function ingestBatchSnapshot(job) {
+    const before = state.activeJobs.get(job.id);
+    const prevReady = before ? (before.kits || []).filter(k => k.status === "done").length : 0;
+    const wasActive = isBatchActive(before);
+    state.activeJobs.set(job.id, job);
+    state.job = job;
+
+    const kits = (job.kits || []).map(kit => ({
+      ...kit, batch_id: job.id, source: job.source || "runninghub",
+      mode: job.mode || "random", product_name: job.product_name || "",
+      background_url: kit.background_url || "", has_ai_backdrop: Boolean(kit.has_ai_backdrop),
+      foreground_url: kit.foreground_url || "", has_foreground: Boolean(kit.has_foreground),
+      foreground_mode: kit.foreground_mode || "", foreground_mode_label: kit.foreground_mode_label || "",
+    }));
+    const ready = kits.filter(k => k.status === "done");
+    if (job.source !== "example" && ready.length > prevReady) {
+      loadLibrary();
+      if (!state.selected) selectKit(ready[0]);
     }
-    state.busy = false;
-    updateControls();
+    if (wasActive && !isBatchActive(job)) {
+      loadPoints();
+      loadLibrary();
+    }
+    persistActiveBatchIds();
+    renderBatchQueue();
+  }
+
+  async function pollOnce() {
+    if (state.polling) return;
+    const targets = Array.from(state.activeJobs.entries())
+      .filter(([, job]) => isBatchActive(job))
+      .map(([id]) => id);
+    if (!targets.length) {
+      clearTimeout(state.pollTimer);
+      state.pollTimer = null;
+      return;
+    }
+    state.polling = true;
+    try {
+      await Promise.all(targets.map(async id => {
+        try {
+          const response = await fetch(path + "/jobs/" + id, { cache: "no-store" });
+          if (response.status === 404) {
+            state.activeJobs.delete(id);
+            persistActiveBatchIds();
+            renderBatchQueue();
+            return;
+          }
+          if (!response.ok) return;
+          const job = await response.json();
+          ingestBatchSnapshot(job);
+        } catch {}
+      }));
+    } finally {
+      state.polling = false;
+      const stillActive = Array.from(state.activeJobs.values()).some(isBatchActive);
+      if (stillActive) {
+        clearTimeout(state.pollTimer);
+        state.pollTimer = setTimeout(pollOnce, 2000);
+      } else {
+        state.pollTimer = null;
+      }
+    }
+  }
+
+  function trackBatch(id, placeholder = null) {
+    if (!id || !/^[0-9a-f]{32}$/.test(id)) return;
+    if (!state.activeJobs.has(id)) {
+      state.activeJobs.set(id, placeholder || {
+        id, status: "queued", phase: "queued", mode: "random", count: 1,
+        created: Date.now() / 1000, queue_position: 0,
+        kits: [{ id: "kit-1", name: "准备中…", status: "queued" }],
+      });
+    }
+    persistActiveBatchIds();
+    renderBatchQueue();
+    clearTimeout(state.pollTimer);
+    pollOnce();
   }
 
   $("run").onclick = async () => {
-    state.busy = true;
+    state.submitting = true;
     updateControls();
     message("notice", "");
     try {
+      const countVal = Number($("kitCount").value) || 1;
+      const isProduct = Boolean(state.productUpload?.upload_id);
       const query = new URLSearchParams({
         provider: "runninghub",
-        count: $("kitCount").value,
+        count: String(countVal),
         left_rows: $("leftRows").value,
         right_rows: $("rightRows").value,
+        client_id: getClientId(),
       });
-      if (state.productUpload?.upload_id) {
+      if (isProduct) {
         query.set("product_upload_id", state.productUpload.upload_id);
         query.set("include_backdrop", $("includeBackdrop").checked ? "true" : "false");
         query.set("include_foreground", $("includeForeground").checked ? "true" : "false");
@@ -1706,19 +1864,39 @@
       const note = $("styleNote").value.trim();
       if (note) query.set("style_note", note);
       const response = await request("/jobs?" + query, { method: "POST" });
-      const { id } = await response.json();
-      saveActiveBatch(id);
-      state.job = null;
-      state.followBatch = true;
-      $("kits").replaceChildren();
-      $("batchStatus").hidden = false;
-      $("progress").textContent = "正在准备素材…";
-      params.set("batch", id);
-      writeUrl();
-      await poll(id);
+      const data = await response.json();
+      const id = data.id;
+      const placeholder = {
+        id,
+        status: data.queue_position > 0 ? "queued" : "running",
+        phase: data.queue_position > 0 ? "queued" : "planning",
+        mode: isProduct ? "product" : "random",
+        count: countVal,
+        created: Date.now() / 1000,
+        queue_position: data.queue_position || 0,
+        kits: Array.from({ length: countVal }, (_, i) => ({
+          id: `kit-${i + 1}`, name: `风格 ${i + 1}`, status: "queued",
+        })),
+      };
+      // Auto-clear uploaded product images after enqueue while keeping style/layout/row settings
+      if (isProduct) {
+        state.productUpload = null;
+        renderProductUpload();
+        showProvider();
+      }
+      trackBatch(id, placeholder);
+      const activeTotal = Array.from(state.activeJobs.values()).filter(isBatchActive).length;
+      message(
+        "notice",
+        data.queue_position > 0
+          ? `任务已加入队列（当前排队第 ${data.queue_position} 位，进行中/排队共 ${activeTotal} 个），可继续上传新商品提交下一个任务。`
+          : `任务已开始运行（当前共 ${activeTotal} 个进行中），可继续上传新商品提交下一个任务。`,
+        true,
+      );
     } catch (error) {
       message("notice", error.message);
-      state.busy = false;
+    } finally {
+      state.submitting = false;
       updateControls();
     }
   };
@@ -1831,32 +2009,19 @@
       setupComponentFields(componentFields());
       showProvider();
       await loadLibrary();
-      let batchToResume = resume;
-      if (!batchToResume) {
-        const stored = getActiveBatch();
-        if (stored && /^[0-9a-f]{32}$/.test(stored)) {
-          batchToResume = stored;
-        } else {
-          try {
-            const active = await (await request("/active", { cache: "no-store" })).json();
-            if (active?.id && /^[0-9a-f]{32}$/.test(active.id)) batchToResume = active.id;
-          } catch {}
-        }
-      }
-      const validBatch = /^[0-9a-f]{32}$/.test(batchToResume || "");
       const key = params.get("kit");
-      if (validBatch) {
-        const previous = allLibraryItems().find(kit => kitKey(kit) === key);
-        if (previous) selectKit(previous);
-        params.set("batch", batchToResume);
-        writeUrl();
-        $("batchStatus").hidden = false;
-        state.busy = true;
-        updateControls();
-        await poll(batchToResume);
-      }
-      if (!state.selected) chooseFromLibrary(key || lastSelected());
+      const toResume = new Set(getActiveBatches());
+      if (resume && /^[0-9a-f]{32}$/.test(resume)) toResume.add(resume);
+      try {
+        const active = await (await request("/active?client_id=" + encodeURIComponent(getClientId()), { cache: "no-store" })).json();
+        for (const id of (active?.ids || [])) {
+          if (/^[0-9a-f]{32}$/.test(id)) toResume.add(id);
+        }
+      } catch {}
+      chooseFromLibrary(key || lastSelected());
+      updateControls();
       showProvider();
+      for (const id of toResume) trackBatch(id);
     } catch (error) {
       $("source").textContent = "无法读取生成设置，请刷新页面。";
       message("notice", error.message);

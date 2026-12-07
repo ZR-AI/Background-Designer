@@ -2,6 +2,7 @@
 
 import base64
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
 import logging
@@ -47,6 +48,11 @@ _BUILTIN_LOCK = threading.Lock()
 _TRANSLATE_LOCK = threading.Lock()
 _TRANSLATE_CACHE = OrderedDict()
 _SCENE_DELETE_HOOKS = []
+_MAX_WORKERS = max(1, min(8, int(os.environ.get("STUDIO_MAX_WORKERS", "5"))))
+_JOB_EXECUTOR = ThreadPoolExecutor(max_workers=_MAX_WORKERS, thread_name_prefix="studio-job")
+_QUEUE_LOCK = threading.Lock()
+_PENDING_JOBS = []
+_RUNNING_JOBS = set()
 router = APIRouter()
 log = logging.getLogger(__name__)
 
@@ -1774,6 +1780,37 @@ async def upload_product_images(files: list[UploadFile] = File(...)):
     return {"upload_id": upload_id, "images": saved}
 
 
+def _run_queued(folder, job):
+    job_id = job["id"]
+    with _QUEUE_LOCK:
+        if job_id in _PENDING_JOBS:
+            _PENDING_JOBS.remove(job_id)
+        _RUNNING_JOBS.add(job_id)
+    try:
+        job["status"] = "running"
+        job["phase"] = "planning"
+        _save_job(folder, job)
+        _run(folder, job)
+    finally:
+        with _QUEUE_LOCK:
+            _RUNNING_JOBS.discard(job_id)
+            if job_id in _PENDING_JOBS:
+                _PENDING_JOBS.remove(job_id)
+
+
+def _queue_snapshot(job_id):
+    with _QUEUE_LOCK:
+        pos = (_PENDING_JOBS.index(job_id) + 1) if job_id in _PENDING_JOBS else 0
+        is_live = (job_id in _RUNNING_JOBS) or (pos > 0)
+        return {
+            "queue_position": pos,
+            "running_count": len(_RUNNING_JOBS),
+            "queued_count": len(_PENDING_JOBS),
+            "max_workers": _MAX_WORKERS,
+            "is_live": is_live,
+        }
+
+
 def _load_job(folder):
     try:
         return json.loads((folder / "job.json").read_text(encoding="utf-8"))
@@ -2053,8 +2090,8 @@ def delete_library_item(batch_id: str, style_id: str):
         raise HTTPException(404, "找不到这套素材")
     folder = _job_folder(batch_id)
     job = _load_job(folder)
-    if job.get("status") == "running":
-        raise HTTPException(409, "该批素材正在生成中，请稍后再删除")
+    if job.get("status") in ("running", "queued"):
+        raise HTTPException(409, "该批素材正在生成或排队中，请稍后再删除")
     kit = next((item for item in job.get("kits") or [] if item.get("id") == style_id), None)
     if not kit or kit.get("status") == "deleted":
         raise HTTPException(404, "找不到这套素材")
@@ -2071,9 +2108,12 @@ def delete_library_item(batch_id: str, style_id: str):
 
 
 @router.get("/api/sticker-studio/active")
-def active_batch():
-    newest = None
-    newest_mtime = 0.0
+def active_batch(client_id: str | None = None):
+    """Return only the calling client's active (queued/running) batch IDs to avoid cross-device hijacking."""
+    clean_client = (client_id or "").strip()
+    if not clean_client or not re.fullmatch(r"[0-9A-Za-z_-]{8,64}", clean_client):
+        return {"id": None, "ids": []}
+    matched = []
     now = time.time()
     for metadata in OUTPUT.glob("*/job.json"):
         folder = metadata.parent
@@ -2081,15 +2121,19 @@ def active_batch():
             continue
         try:
             mtime = metadata.stat().st_mtime
-            if now - mtime > 16 * 60 or mtime <= newest_mtime:
+            snap = _queue_snapshot(folder.name)
+            if not snap["is_live"] and now - mtime > 16 * 60:
                 continue
             job = _load_job(folder)
-            if job.get("status") == "running":
-                newest = folder.name
-                newest_mtime = mtime
+            if job.get("client_id") != clean_client:
+                continue
+            if job.get("status") in ("running", "queued") and snap["is_live"]:
+                matched.append((job.get("created") or mtime, folder.name))
         except (HTTPException, OSError, ValueError, KeyError, TypeError):
             continue
-    return {"id": newest}
+    matched.sort(key=lambda pair: pair[0], reverse=True)
+    ids = [jid for _, jid in matched]
+    return {"id": ids[0] if ids else None, "ids": ids}
 
 
 @router.post("/api/sticker-studio/jobs", status_code=202)
@@ -2104,6 +2148,7 @@ def start(
     display_layout: str = DEFAULT_FOREGROUND_LAYOUT,
     left_rows: int = DEFAULT_LEFT_ROWS,
     right_rows: int = DEFAULT_RIGHT_ROWS,
+    client_id: str | None = None,
 ):
     source = provider or "runninghub"
     if source != "runninghub":
@@ -2117,6 +2162,9 @@ def start(
     if not (runninghub_scene.ready() and runninghub_scene.has_planner()):
         raise HTTPException(503, "请在服务端配置 RH_API_KEY 和 DEEPSEEK_API_KEY")
     clean_note = (style_note or "").strip()[:MAX_STYLE_NOTE]
+    clean_client = (client_id or "").strip()
+    if clean_client and not re.fullmatch(r"[0-9A-Za-z_-]{8,64}", clean_client):
+        clean_client = ""
     upload_refs = []
     if product_upload_id:
         if not re.fullmatch(r"[0-9a-f]{32}", product_upload_id):
@@ -2150,22 +2198,26 @@ def start(
         directions = random.sample(pool, count)
     guide_indices = random.sample(range(len(STYLES)), count)
     job = {
-        "id": job_id, "status": "running", "source": source, "mode": mode,
+        "id": job_id, "status": "queued", "source": source, "mode": mode,
+        "client_id": clean_client,
         "include_backdrop": use_backdrop,
         "include_foreground": use_foreground,
         "display_layout": effective_layout if mode == "product" else "",
         "left_rows": left_rows,
         "right_rows": right_rows,
         "style_note": clean_note, "count": count, "created": time.time(),
-        "phase": "planning", "directions": directions, "guide_indices": guide_indices,
+        "phase": "queued", "directions": directions, "guide_indices": guide_indices,
         "kits": [
             {"id": f"kit-{i}", "name": f"风格 {i}", "swatch": "#dedbd2", "status": "queued"}
             for i in range(1, count + 1)
         ],
     }
     _save_job(folder, job)
-    threading.Thread(target=_run, args=(folder, job), daemon=True).start()
-    return {"id": job_id}
+    with _QUEUE_LOCK:
+        _PENDING_JOBS.append(job_id)
+    _JOB_EXECUTOR.submit(_run_queued, folder, job)
+    snap = _queue_snapshot(job_id)
+    return {"id": job_id, "queue_position": snap["queue_position"], "running_count": snap["running_count"]}
 
 
 @router.get("/api/sticker-studio/jobs/{job_id}")
@@ -2189,7 +2241,12 @@ def status(job_id: str):
                 if fg_mode in FOREGROUND_MODES:
                     kit["foreground_mode"] = fg_mode
                     kit["foreground_mode_label"] = FOREGROUND_MODES[fg_mode]["label"]
-    if job["status"] == "running" and time.time() - (folder / "job.json").stat().st_mtime > 16 * 60:
+    snap = _queue_snapshot(job_id)
+    job["queue_position"] = snap["queue_position"]
+    job["running_count"] = snap["running_count"]
+    job["queued_count"] = snap["queued_count"]
+    job["max_workers"] = snap["max_workers"]
+    if job["status"] in ("running", "queued") and not snap["is_live"]:
         job["status"] = "interrupted"
     return job
 
